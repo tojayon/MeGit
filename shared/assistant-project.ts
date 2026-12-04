@@ -9,6 +9,7 @@ export interface ProjectPlan {
   id: string;
   summary: string;
   read: string[];
+  directories: string[];
   files: { path: string; before: string | null; content: string }[];
   service?: LocalServiceTarget;
   serviceAvailable?: boolean;
@@ -17,6 +18,7 @@ export interface ProjectPlan {
 
 export interface ProjectResult {
   written: string[];
+  createdDirectories: string[];
   configured: boolean;
   error?: ErrorInfo;
 }

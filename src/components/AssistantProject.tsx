@@ -5,6 +5,22 @@ import { formatError } from '../lib/messages';
 import { Button } from './Button';
 import { AssistantCapability } from './AssistantCapability';
 
+function DirectoryList({ directories, label }: { directories: string[]; label: string }) {
+  if (!directories.length) return null;
+  return (
+    <div className="assistant-project-directories">
+      <strong>{label}</strong>
+      <ul>
+        {directories.map((name) => (
+          <li key={name}>
+            <code>{name}</code>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function ProjectReview({
   plan,
   apply,
@@ -50,6 +66,10 @@ export function ProjectReview({
           </ul>
         </details>
       )}
+      <DirectoryList
+        directories={plan.directories}
+        label={t('projectDelivery.plannedDirectories')}
+      />
       {plan.files.map((file) => (
         <details key={file.path}>
           <summary>
@@ -130,11 +150,18 @@ export function ProjectOutcome({
   error?: unknown;
 }) {
   const { t } = useTranslation();
+  const hasChanges =
+    result &&
+    (result.written.length > 0 || result.createdDirectories.length > 0 || result.configured);
   return (
     <>
       {busy && <p role="status">{t('projectDelivery.applying')}</p>}
-      {result && (result.written.length > 0 || result.configured) && (
+      {result && hasChanges && (
         <div role="status" className="assistant-project-config">
+          <DirectoryList
+            directories={result.createdDirectories}
+            label={t('projectDelivery.createdDirectories')}
+          />
           {result.written.length > 0 && (
             <>
               <strong>{t('projectDelivery.written', { count: result.written.length })}</strong>
@@ -187,6 +214,7 @@ export function AssistantProjectExample() {
           id: 'example',
           summary: t('projectDelivery.example'),
           read: ['README.md'],
+          directories: ['scripts'],
           files: [
             { path: entry, before: null, content: "& node 'server.js'\nexit $LASTEXITCODE\n" },
           ],
@@ -198,9 +226,10 @@ export function AssistantProjectExample() {
         locked={selected !== undefined}
       />
       {selected !== undefined && (
-        <p role="status">
-          {selected ? t('projectDelivery.configured') : t('projectDelivery.written', { count: 1 })}
-        </p>
+        <ProjectOutcome
+          busy={false}
+          result={{ written: [entry], createdDirectories: ['scripts'], configured: selected }}
+        />
       )}
     </section>
   );

@@ -1,4 +1,4 @@
-import { link, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { link, lstat, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -194,6 +194,66 @@ it('detects edits made after review before writing any file', async () => {
   await expect(readFile(path.join(repo, newFile.path))).rejects.toMatchObject({ code: 'ENOENT' });
 });
 
+it('previews shared missing parent directories and creates them only when applied', async () => {
+  const entry = { ...newFile, path: 'launch/windows/start.ps1' };
+  const notes = { path: 'launch/windows/README.md', content: '# Startup\n' };
+  const { repo, delivery, approval } = await setup([{ summary: 'Ready', files: [entry, notes] }]);
+  const plan = await delivery.prepare(approval);
+  expect(plan).toMatchObject({ directories: ['launch', 'launch/windows'] });
+  await expect(lstat(path.join(repo, 'launch'))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await delivery.apply(plan.id, { configure: false })).toMatchObject({
+    createdDirectories: ['launch', 'launch/windows'],
+    written: [entry.path, notes.path],
+  });
+  expect(await readFile(path.join(repo, entry.path), 'utf8')).toBe(entry.content);
+  expect(await readFile(path.join(repo, notes.path), 'utf8')).toBe(notes.content);
+});
+
+it.each(['directory', 'junction'] as const)(
+  'rejects a planned directory replaced by a %s after review, without writing any file',
+  async (kind) => {
+    const { root, repo, delivery, approval } = await setup([
+      { summary: 'Ready', files: [newFile, { ...newFile, path: 'launch/windows/start.ps1' }] },
+    ]);
+    const plan = await delivery.prepare(approval);
+    const destination = path.join(repo, 'launch');
+    const external = path.join(root, 'outside');
+    if (kind === 'directory') await mkdir(destination);
+    else {
+      await mkdir(external);
+      await symlink(external, destination, 'junction');
+    }
+    await expect(delivery.apply(plan.id, { configure: false })).rejects.toMatchObject({
+      code: 'projectChanged',
+    });
+    await expect(lstat(path.join(external, 'windows'))).rejects.toMatchObject({ code: 'ENOENT' });
+    await expect(lstat(path.join(repo, newFile.path))).rejects.toMatchObject({ code: 'ENOENT' });
+  },
+);
+
+it('rejects a path used as both a file and a new directory', async () => {
+  const { repo, delivery, approval } = await setup([
+    {
+      summary: 'Conflict',
+      files: [
+        { path: 'launch.txt', content: 'Notes' },
+        { ...newFile, path: 'launch.txt/start.ps1' },
+      ],
+    },
+  ]);
+  await expect(delivery.prepare(approval)).rejects.toMatchObject({ code: 'projectPath' });
+  await expect(lstat(path.join(repo, 'launch.txt'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
+it('rejects creating a directory ignored by Git', async () => {
+  const { repo, delivery, approval } = await setup([
+    { summary: 'Ignored', files: [{ ...newFile, path: 'ignored/start.ps1' }] },
+  ]);
+  await writeFile(path.join(repo, '.gitignore'), '/ignored/\n');
+  await expect(delivery.prepare(approval)).rejects.toMatchObject({ code: 'projectPath' });
+  await expect(lstat(path.join(repo, 'ignored'))).rejects.toMatchObject({ code: 'ENOENT' });
+});
+
 it.each([
   '../outside.txt',
   'C:/outside.txt',
@@ -252,6 +312,7 @@ it.skipIf(process.platform !== 'win32')(
     });
     expect(await delivery.apply(plan.id, { configure: true, trusted: true })).toEqual({
       written: [newFile.path],
+      createdDirectories: [],
       configured: true,
     });
     expect(await services.state(repo)).toMatchObject({

@@ -1,7 +1,7 @@
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { lstat, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test, expect } from './test';
 import { fixture, commitFile, git } from '../tests/fixtures';
@@ -57,7 +57,6 @@ test('在现有助手中授权读取、预览文件、写入及配置信任，�
     const address = upstream.address();
     if (!address || typeof address === 'string') throw new Error('No fixture port');
     const head = await commitFile(example.repo, 'README.md', 'Original docs\n');
-    await mkdir(path.join(example.repo, 'scripts'));
     await writeFile(path.join(example.repo, '.env'), 'PRIVATE=never-send-me');
     const { token } = await (await request.get('/api/session')).json();
     const headers = { 'X-MeGit-Token': token };
@@ -132,6 +131,11 @@ test('在现有助手中授权读取、预览文件、写入及配置信任，�
     await panel.getByRole('button', { name: '发送消息', exact: true }).click();
     const plan = panel.getByRole('region', { name: '审阅项目变更' });
     await expect(plan).toBeFocused();
+    await expect(plan.getByText('将创建的目录')).toBeVisible();
+    await expect(plan.getByText('scripts', { exact: true })).toBeVisible();
+    await expect(lstat(path.join(example.repo, 'scripts'))).rejects.toMatchObject({
+      code: 'ENOENT',
+    });
     await plan.getByText('README.md', { exact: true }).last().click();
     await expect(plan.getByText('Original docs')).toBeVisible();
     await expect(plan.getByText('Updated docs')).toBeVisible();
@@ -144,6 +148,7 @@ test('在现有助手中授权读取、预览文件、写入及配置信任，�
     expect(await readFile(path.join(example.repo, 'README.md'), 'utf8')).toBe('Original docs\n');
     await plan.getByRole('checkbox', { name: /我已审阅并信任启动入口/ }).check();
     await plan.getByRole('button', { name: '保存文件并配置' }).click();
+    await expect(panel.getByText('已创建的目录')).toBeVisible();
     await expect(panel.getByText('启动配置已保存，服务未启动。')).toBeVisible();
     const saved = await request.get('/api/repositories/delivery-repo/local-service', { headers });
     expect(await saved.json()).toMatchObject({
@@ -212,6 +217,7 @@ test('在现有助手中授权读取、预览文件、写入及配置信任，�
     await expect(
       page.getByText('Startup configuration saved. The service was not started.'),
     ).toBeVisible();
+    await expect(page.getByText('Created directories', { exact: true })).toBeVisible();
     expect(
       await page
         .getByRole('complementary', { name: 'MeGit AI assistant' })

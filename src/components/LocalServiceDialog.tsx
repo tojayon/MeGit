@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowUpRight, Play, RotateCw, Square } from 'lucide-react';
+import { ArrowUpRight, Play, RotateCw, Save, Square } from 'lucide-react';
 import type {
   LocalServiceAction,
   LocalServiceState,
@@ -402,6 +402,7 @@ export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClos
               form={formId}
               type="submit"
               variant="primary"
+              icon={<Save size={16} />}
               busy={busy === 'save'}
               disabled={!trusted}
             >

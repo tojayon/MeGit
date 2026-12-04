@@ -188,7 +188,13 @@ test('从仓库详情配置、启动、重启和停止项目服务，并保留�
     await dialog.getByRole('spinbutton', { name: 'TCP 端口（可选）' }).fill(String(port));
     const save = dialog.getByRole('button', { name: '保存配置' });
     await expect(save).toBeDisabled();
-    await dialog.getByRole('checkbox', { name: /我已审核并信任/ }).check();
+    await expect(save.locator('svg.lucide-save')).toBeVisible();
+    const trust = dialog.getByRole('checkbox', { name: /我已审核并信任/ });
+    const checkBox = (await trust.boundingBox())!;
+    const trustText = (await dialog.getByText(/我已审核并信任/).boundingBox())!;
+    expect(checkBox.x + checkBox.width).toBeLessThan(trustText.x);
+    expect(checkBox.y).toBeLessThan(trustText.y + trustText.height);
+    await trust.check();
     await save.click();
     await expect(dialog.getByRole('status')).toHaveText('已停止');
     await expect(openService).toHaveCount(0);

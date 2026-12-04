@@ -381,6 +381,8 @@ export default {
     recipient: '发送至 {{endpoint}}（{{model}}）',
     disclosure: '授权仅用于当前对话。发送消息后，可用文件的相对路径和按需读取的内容可能发给上述 AI 服务。请确认资料适合发送。',
     review: '审阅项目变更',
+    plannedDirectories: '将创建的目录',
+    createdDirectories: '已创建的目录',
     sentFiles_other: '已发送内容的文件（{{count}}）',
     create: '新建',
     edit: '修改',

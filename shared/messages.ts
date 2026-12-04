@@ -145,7 +145,7 @@ export const errorMessages = {
   localServicePath: '目录和入口必须位于该仓库内，不能访问 Git 内部目录或另一个工作树。',
   localServiceToolMissing: '找不到与 MeGit 当前 Node.js 配套的 npm，或找不到 Windows PowerShell。',
   localServiceChanged: '本地服务配置已变更。请关闭后重新打开此窗口。',
-  localServiceReview: '工作目录、分支、提交或入口文件已变更。请先审核，再重新保存配置。',
+  localServiceReview: '无法确认当前启动入口与已审核的配置一致。请检查工作目录和启动入口，再重新保存配置。',
   localServiceStorage: '无法读写本地服务配置。请检查 MeGit 数据目录。',
   localServiceActive: '该工作树已有本地服务或操作在运行，请先停止或等待完成。',
   localServiceLimit: '同时最多管理 12 个服务。请先停止另一个服务。',

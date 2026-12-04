@@ -122,6 +122,8 @@ Open **Repository files** from the repository toolbar, select a file in the tree
 
 Reference the repositories you want to discuss. The assistant can summarize their state, draft a commit message, propose a workflow edit, or prepare a Git plan for actions such as staging, committing, and pushing to a configured upstream. Review the proposed changes and confirm them in MeGit. Project file editing is an optional capability for a single explicitly authorized repository.
 
+New files can use paths whose parent directories do not yet exist, such as `scripts/dev.ps1`. Review lists the directories, and saving creates them only after confirmation. It does not run the script.
+
 ![AI assistant answering a release-readiness question about two referenced repositories](docs/screenshots/ai-assistant.png)
 
 <details>

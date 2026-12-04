@@ -23,6 +23,7 @@ const revision = z.uuid();
 const savedSchema = targetSchema.extend({
   revision,
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
+  fingerprintVersion: z.literal(2).optional(),
 });
 const saveSchema = targetSchema.extend({ revision: revision.nullable(), trusted: z.literal(true) });
 const actionSchema = z.strictObject({ action: z.enum(['start', 'stop', 'restart']), revision });
@@ -71,7 +72,7 @@ async function within(root: string, input: string, directory: boolean) {
   }
 }
 
-async function inspect(root: string, target: LocalServiceTarget) {
+async function inspect(root: string, target: LocalServiceTarget, includeGitState = false) {
   if (repositoryKey(await resolveRepository(root)) !== repositoryKey(root))
     throw new AppError('repositoryMoved', 409);
   const directory = await within(root, relative(target.directory, true), true);
@@ -121,17 +122,23 @@ async function inspect(root: string, target: LocalServiceTarget) {
       throw new AppError('localServiceInvalid');
     }
   }
-  const [ref, head] = await Promise.all([
-    runGit(root, ['symbolic-ref', '--quiet', 'HEAD'], false, true),
-    runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], false, true),
-  ]);
   const entryHash = hash(bytes);
-  const reference = ref.stdout.trim();
-  const commit = head.stdout.trim();
-  const fingerprint = hash(
-    JSON.stringify([directory, entryFile, entryHash, reference, commit]),
-  );
-  return { target: { ...target, directory, entry: npm ? entry : entryFile }, fingerprint, entryHash, reference, commit };
+  const fingerprint = hash(JSON.stringify([directory, entryFile, entryHash]));
+  const gitState = includeGitState
+    ? await Promise.all([
+        runGit(root, ['symbolic-ref', '--quiet', 'HEAD'], false, true),
+        runGit(root, ['rev-parse', '--verify', '--quiet', 'HEAD'], false, true),
+      ]).then(([ref, head]) => ({ reference: ref.stdout.trim(), commit: head.stdout.trim() }))
+    : undefined;
+  return {
+    target: { ...target, directory, entry: npm ? entry : entryFile },
+    fingerprint,
+    entryHash,
+    gitState,
+    legacyFingerprint: gitState
+      ? hash(JSON.stringify([directory, entryFile, entryHash, gitState.reference, gitState.commit]))
+      : undefined,
+  };
 }
 
 const ansi = new RegExp(`${String.fromCharCode(27)}\\[[0-?]*[ -/]*[@-~]`, 'g');
@@ -248,7 +255,29 @@ export class LocalServices {
     }
   }
 
-  async save(root: string, input: unknown, reviewed?: { entryHash: string; reference: string; commit: string }) {
+  private async write(key: string, saved: Saved) {
+    const filename = this.filename(key);
+    const temporary = `${filename}.${randomUUID()}.tmp`;
+    try {
+      await mkdir(this.directory, { recursive: true });
+      const handle = await open(temporary, 'wx');
+      try {
+        await handle.writeFile(JSON.stringify(saved));
+      } finally {
+        await handle.close();
+      }
+      await rename(temporary, filename);
+    } catch {
+      await rm(temporary, { force: true }).catch(() => {});
+      throw new AppError('localServiceStorage', 500);
+    }
+  }
+
+  async save(
+    root: string,
+    input: unknown,
+    reviewed?: { entryHash: string; reference: string; commit: string },
+  ) {
     const parsed = saveSchema.safeParse(input);
     if (!parsed.success) throw new AppError('localServiceInvalid');
     const key = repositoryKey(root);
@@ -266,29 +295,20 @@ export class LocalServices {
             : parsed.data.entry,
         port: parsed.data.port,
       };
-      const inspected = await inspect(root, target);
-      if (reviewed && (inspected.entryHash !== reviewed.entryHash || inspected.reference !== reviewed.reference || inspected.commit !== reviewed.commit))
+      const inspected = await inspect(root, target, !!reviewed);
+      if (
+        reviewed &&
+        (inspected.entryHash !== reviewed.entryHash ||
+          inspected.gitState?.reference !== reviewed.reference ||
+          inspected.gitState?.commit !== reviewed.commit)
+      )
         throw new AppError('localServiceReview', 409);
-      const saved: Saved = {
+      await this.write(key, {
         ...target,
         fingerprint: inspected.fingerprint,
+        fingerprintVersion: 2,
         revision: randomUUID(),
-      };
-      const filename = this.filename(key);
-      const temporary = `${filename}.${randomUUID()}.tmp`;
-      try {
-        await mkdir(this.directory, { recursive: true });
-        const handle = await open(temporary, 'wx');
-        try {
-          await handle.writeFile(JSON.stringify(saved));
-        } finally {
-          await handle.close();
-        }
-        await rename(temporary, filename);
-      } catch {
-        await rm(temporary, { force: true }).catch(() => {});
-        throw new AppError('localServiceStorage', 500);
-      }
+      });
       this.records.delete(key);
       return this.state(root);
     });
@@ -308,29 +328,45 @@ export class LocalServices {
         return this.state(root);
       }
       if (action === 'start' && active(record)) throw new AppError('localServiceActive', 409);
-      const inspectApproved = async () => {
-        const current = await inspect(root, saved).catch((error: unknown) => {
-          if (
-            error instanceof AppError &&
-            ['localServicePath', 'localServiceInvalid'].includes(error.code)
-          )
-            throw new AppError('localServiceReview', 409);
-          throw error;
-        });
-        if (current.fingerprint !== saved.fingerprint)
+      const inspectApproved = async (fingerprint?: string) => {
+        const current = await inspect(root, saved, fingerprint === undefined).catch(
+          (error: unknown) => {
+            if (
+              error instanceof AppError &&
+              ['localServicePath', 'localServiceInvalid'].includes(error.code)
+            )
+              throw new AppError('localServiceReview', 409);
+            throw error;
+          },
+        );
+        if (
+          fingerprint === undefined
+            ? current.legacyFingerprint !== saved.fingerprint
+            : current.fingerprint !== fingerprint
+        )
           throw new AppError('localServiceReview', 409);
-        return current.target;
+        return current;
       };
-      let target = await inspectApproved();
+      let approved = await inspectApproved(
+        saved.fingerprintVersion === 2 ? saved.fingerprint : undefined,
+      );
+      if (saved.fingerprintVersion === undefined) {
+        await this.write(key, {
+          ...saved,
+          fingerprint: approved.fingerprint,
+          fingerprintVersion: 2,
+        });
+        approved = await inspectApproved(approved.fingerprint);
+      }
       if (record?.supervisor) {
         if (action === 'restart' && active(record)) await this.stop(record);
         else await record.supervisor.done;
-        target = await inspectApproved();
+        approved = await inspectApproved(approved.fingerprint);
       }
       if (this.closing) throw new AppError('localServiceUnavailable', 503);
       if ([...this.records.values()].filter((item) => item.supervisor).length >= 12)
         throw new AppError('localServiceLimit', 409);
-      this.launch(key, target);
+      this.launch(key, approved.target);
       return this.state(root);
     });
   }

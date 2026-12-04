@@ -1,12 +1,13 @@
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { writeFile } from 'node:fs/promises';
+import { readFile, realpath, writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createApp } from '../server/app.js';
 import type { Workspace } from '../shared/types.js';
-import { fixture, git } from './fixtures.js';
+import { commitFile, fixture, git } from './fixtures.js';
 
 const cleanups: (() => Promise<unknown>)[] = [];
 afterEach(async () => {
@@ -113,11 +114,58 @@ describe.skipIf(process.platform !== 'win32')('本地服务', () => {
     expect((await call('POST', { action: 'start', revision, command: 'anything' })).status).toBe(
       400,
     );
-    await git(repo, 'symbolic-ref', 'HEAD', 'refs/heads/other');
-    expect((await call('POST', { action: 'start', revision })).data.code).toBe(
-      'localServiceReview',
-    );
   }, 15000);
+
+  it('保留旧配置的授权，并在提交和切换分支后继续启停未变更的入口', async () => {
+    const { call, repo, root } = await setup();
+    const entry = 'start.ps1';
+    const source = 'Start-Sleep -Seconds 120\n';
+    await writeFile(path.join(repo, entry), source);
+    const head = await commitFile(repo, 'README.md');
+    const saved = await call('PUT', { ...config, kind: 'powershell', entry });
+    expect(saved.status).toBe(200);
+    const revision = saved.data.config.revision;
+    const action = (action: string) => call('POST', { action, revision });
+    const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+    const canonical = await realpath(repo);
+    const filename = path.join(
+      root,
+      'isolated data',
+      'local-services',
+      `${sha(canonical.toLowerCase())}.json`,
+    );
+    const legacy = JSON.parse(await readFile(filename, 'utf8'));
+    delete legacy.fingerprintVersion;
+    legacy.fingerprint = sha(
+      JSON.stringify([
+        canonical,
+        path.join(canonical, entry),
+        sha(source),
+        'refs/heads/main',
+        head,
+      ]),
+    );
+    await writeFile(filename, JSON.stringify(legacy));
+
+    await git(repo, 'switch', '-c', 'unreviewed-legacy-branch');
+    expect((await action('start')).data.code).toBe('localServiceReview');
+    expect(JSON.parse(await readFile(filename, 'utf8'))).toEqual(legacy);
+    await git(repo, 'switch', 'main');
+    expect((await action('start')).status).toBe(200);
+    await expect.poll(async () => (await call()).data.status).toBe('running');
+    expect((await action('stop')).data.status).toBe('stopped');
+    await commitFile(repo, 'notes.txt');
+    await git(repo, 'switch', '-c', 'another-branch');
+    expect((await action('start')).status).toBe(200);
+    await expect.poll(async () => (await call()).data.status).toBe('running');
+    await git(repo, 'switch', 'main');
+    expect((await action('restart')).status).toBe(200);
+    await expect.poll(async () => (await call()).data.status).toBe('running');
+    await writeFile(path.join(repo, entry), source + '# Changed entry\n');
+    expect((await action('restart')).data.code).toBe('localServiceReview');
+    expect((await call()).data.status).toBe('running');
+    expect((await action('stop')).data.status).toBe('stopped');
+  }, 45000);
 
   it('IPv6 占用同样是冲突，不执行启动入口', async () => {
     const { call, repo } = await setup();
