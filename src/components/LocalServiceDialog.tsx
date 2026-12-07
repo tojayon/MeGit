@@ -1,10 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ArrowUpRight, Play, RotateCw, Save, Square } from 'lucide-react';
+import { ArrowUpRight, FolderOpen, Hammer, Play, RotateCw, Save, Square } from 'lucide-react';
 import type {
   LocalServiceAction,
   LocalServiceState,
   LocalServiceTarget,
+  LocalTaskKind,
 } from '../../shared/local-service';
 import { request } from '../lib/api';
 import { formatError } from '../lib/messages';
@@ -23,7 +24,15 @@ const sample: LocalServiceState = {
 const defaultTarget: LocalServiceTarget = { kind: 'npm', directory: '.', entry: 'dev', port: null };
 const actionIcons = { start: Play, stop: Square, restart: RotateCw };
 
-function LocalServiceHeading({ name, state }: { name: string; state?: LocalServiceState }) {
+function LocalServiceHeading({
+  name,
+  state,
+  mode = 'service',
+}: {
+  name: string;
+  state?: LocalServiceState;
+  mode?: LocalTaskKind;
+}) {
   const { t } = useTranslation();
   const config = state?.config;
   const entry = config?.kind === 'npm' ? `npm run ${config.entry}` : config?.entry;
@@ -35,7 +44,13 @@ function LocalServiceHeading({ name, state }: { name: string; state?: LocalServi
       {state?.available && config && (
         <div className="local-service-summary">
           <strong role="status" data-status={state.status}>
-            {t(`localService.status.${state.status}`)}
+            {t(
+              mode === 'build'
+                ? state.exitCode === 0
+                  ? 'localBuild.succeeded'
+                  : `localBuild.status.${state.status}`
+                : `localService.status.${state.status}`,
+            )}
           </strong>
           {entry && <code title={entry}>{entry}</code>}
           {config.port != null && (
@@ -49,7 +64,7 @@ function LocalServiceHeading({ name, state }: { name: string; state?: LocalServi
   );
 }
 
-function LocalServiceOutput({ log }: { log: string }) {
+function LocalServiceOutput({ log, mode = 'service' }: { log: string; mode?: LocalTaskKind }) {
   const { t } = useTranslation();
   const output = useRef<HTMLPreElement>(null);
   const follow = useRef(true);
@@ -65,7 +80,7 @@ function LocalServiceOutput({ log }: { log: string }) {
       className="local-service-output"
       data-empty={!log || undefined}
       tabIndex={0}
-      aria-label={t('localService.log')}
+      aria-label={t(mode === 'build' ? 'localBuild.log' : 'localService.log')}
       onScroll={({ currentTarget }) => {
         const { scrollHeight, scrollTop, clientHeight } = currentTarget;
         follow.current = scrollHeight - scrollTop - clientHeight <= 2;
@@ -78,17 +93,19 @@ function LocalServiceOutput({ log }: { log: string }) {
 
 function LocalServiceButton({
   action,
+  mode = 'service',
   busy,
   disabled,
   onClick,
 }: {
   action: LocalServiceAction;
+  mode?: LocalTaskKind;
   busy?: boolean;
   disabled?: boolean;
   onClick: () => void;
 }) {
   const { t } = useTranslation();
-  const Icon = actionIcons[action];
+  const Icon = mode === 'build' && action === 'start' ? Hammer : actionIcons[action];
   return (
     <Button
       variant={action === 'stop' ? 'danger' : 'primary'}
@@ -99,7 +116,11 @@ function LocalServiceButton({
       disabled={disabled}
       onClick={onClick}
     >
-      {t(`localService.${action}`)}
+      {t(
+        mode === 'build' && action !== 'restart'
+          ? `localBuild.${action}`
+          : `localService.${action}`,
+      )}
     </Button>
   );
 }
@@ -126,18 +147,55 @@ function LocalServiceOpen({ port }: { port?: number }) {
   );
 }
 
+function BuildOutputButton({
+  busy,
+  disabled,
+  onClick,
+}: {
+  busy?: boolean;
+  disabled?: boolean;
+  onClick?: () => void;
+}) {
+  const { t } = useTranslation();
+  return (
+    <Button
+      size="compact"
+      className="local-service-open"
+      icon={<FolderOpen size={16} />}
+      busy={busy}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      {t('localBuild.openOutput')}
+    </Button>
+  );
+}
+
 export function LocalServiceExample({
   name = 'MeGit',
   onClose,
+  mode = 'service',
 }: {
   name?: string;
   onClose?: () => void;
+  mode?: LocalTaskKind;
 }) {
   const { t } = useTranslation();
-  const [state, setState] = useState(sample);
+  const buildSample: LocalServiceState = {
+    available: true,
+    config: {
+      kind: 'npm', entry: 'build', directory: '.', port: null, outputDirectory: 'dist', revision: 'preview',
+    },
+    status: 'stopped',
+    exitCode: 0,
+    log: '> npm run build\n\n  dist/',
+  };
+  const [state, setState] = useState(mode === 'build' ? buildSample : sample);
+  const title = t(mode === 'build' ? 'localBuild.title' : 'localService.title');
   const running = state.status === 'running';
   const controls = (
     <footer className="dialog-footer">
+      {mode === 'build' && state.config?.outputDirectory && <BuildOutputButton disabled />}
       {running ? (
         <>
           <LocalServiceOpen />
@@ -148,20 +206,24 @@ export function LocalServiceExample({
           <LocalServiceButton action="restart" onClick={() => setState(sample)} />
         </>
       ) : (
-        <LocalServiceButton action="start" onClick={() => setState(sample)} />
+        <LocalServiceButton
+          action="start"
+          mode={mode}
+          onClick={() => setState(mode === 'build' ? buildSample : sample)}
+        />
       )}
     </footer>
   );
   if (onClose)
     return (
       <Dialog
-        title={t('localService.title')}
-        titleDetail={<LocalServiceHeading name={name} state={state} />}
+        title={title}
+        titleDetail={<LocalServiceHeading name={name} state={state} mode={mode} />}
         className="local-service-dialog local-service-console"
         onClose={onClose}
       >
         <div className="local-service-console-body">
-          <LocalServiceOutput log={state.log} />
+          <LocalServiceOutput log={state.log} mode={mode} />
         </div>
         {controls}
       </Dialog>
@@ -183,15 +245,25 @@ export function LocalServiceExample({
   );
 }
 
-export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClose: () => void }) {
+export function LocalServiceDialog({
+  repo,
+  onClose,
+  mode = 'service',
+}: {
+  repo: Repository;
+  onClose: () => void;
+  mode?: LocalTaskKind;
+}) {
   const { t } = useTranslation();
-  const endpoint = `/repositories/${encodeURIComponent(repo.id)}/local-service`;
+  const build = mode === 'build';
+  const defaultEntry = build ? 'build' : 'dev';
+  const endpoint = `/repositories/${encodeURIComponent(repo.id)}/local-${mode}`;
   const [state, setState] = useState<LocalServiceState>();
   const [problem, setProblem] = useState<unknown>(null);
   const [readProblem, setReadProblem] = useState<unknown>(null);
   const [draft, setDraft] = useState<LocalServiceTarget | null>(null);
   const [trusted, setTrusted] = useState(false);
-  const [busy, setBusy] = useState<LocalServiceAction | 'save' | null>(null);
+  const [busy, setBusy] = useState<LocalServiceAction | 'save' | 'open-output' | null>(null);
   const [readVersion, setReadVersion] = useState(0);
   const formId = useId();
   const active =
@@ -227,8 +299,14 @@ export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClos
     const config = state?.config;
     setDraft(
       config
-        ? { kind: config.kind, directory: config.directory, entry: config.entry, port: config.port }
-        : defaultTarget,
+        ? {
+            kind: config.kind,
+            directory: config.directory,
+            entry: config.entry,
+            port: config.port,
+            outputDirectory: config.outputDirectory,
+          }
+        : { ...defaultTarget, entry: defaultEntry },
     );
   }
 
@@ -251,8 +329,32 @@ export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClos
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (draft && trusted && !busy)
-      void operate('save', { ...draft, revision: state?.config?.revision ?? null, trusted });
+    if (draft && trusted && !busy) {
+      const { port, outputDirectory, ...target } = draft;
+      void operate('save', {
+        ...target,
+        ...(!build && { port }),
+        ...(build && outputDirectory?.trim() && { outputDirectory: outputDirectory.trim() }),
+        revision: state?.config?.revision ?? null,
+        trusted,
+      });
+    }
+  }
+
+  async function openOutput() {
+    if (!state?.config || busy) return;
+    setBusy('open-output');
+    setProblem(null);
+    try {
+      await request(`${endpoint}/open-output`, {
+        method: 'POST',
+        body: JSON.stringify({ revision: state.config.revision }),
+      });
+    } catch (error) {
+      setProblem(error);
+    } finally {
+      setBusy(null);
+    }
   }
 
   function action(name: LocalServiceAction) {
@@ -262,8 +364,10 @@ export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClos
 
   return (
     <Dialog
-      title={t('localService.title')}
-      titleDetail={<LocalServiceHeading name={repo.name} state={draft ? undefined : state} />}
+      title={t(build ? 'localBuild.title' : 'localService.title')}
+      titleDetail={
+        <LocalServiceHeading name={repo.name} state={draft ? undefined : state} mode={mode} />
+      }
       className={draft ? 'local-service-dialog' : 'local-service-dialog local-service-console'}
       onClose={onClose}
       busy={busy !== null}
@@ -276,11 +380,21 @@ export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClos
         )}
         {state && !state.available && (
           <p className="error-message local-service-message" role="alert">
-            {t('errors.localServiceUnavailable')}
+            {t(build ? 'errors.localBuildUnavailable' : 'errors.localServiceUnavailable')}
           </p>
         )}
         {state?.available && !draft && !state.config && (
-          <p className="local-service-message">{t('localService.unconfigured')}</p>
+          <p className="local-service-message">
+            {t(build ? 'localBuild.unconfigured' : 'localService.unconfigured')}
+          </p>
+        )}
+        {build && !draft && state?.exitCode != null && state.exitCode !== 0 && (
+          <p className="error-message local-service-message" role="alert">
+            {t('localBuild.exitCode', { code: state.exitCode })}
+          </p>
+        )}
+        {build && !draft && state?.exitCode === 0 && !state.config?.outputDirectory && (
+          <p className="local-service-message">{t('localBuild.outputUnconfigured')}</p>
         )}
         {!draft && state?.error && (
           <div className="error-message local-service-message" role="alert">
@@ -299,28 +413,30 @@ export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClos
                   disabled={!!busy}
                   onChange={(event) => {
                     const kind = event.target.value === 'powershell' ? 'powershell' : 'npm';
-                    setDraft({ ...draft, kind, entry: kind === 'npm' ? 'dev' : '' });
+                    setDraft({ ...draft, kind, entry: kind === 'npm' ? defaultEntry : '' });
                   }}
                 >
                   <option value="npm">{t('localService.npm')}</option>
                   <option value="powershell">{t('localService.powershell')}</option>
                 </select>
               </Field>
-              <Field label={t('localService.port')}>
-                <input
-                  type="number"
-                  min={1}
-                  max={65535}
-                  value={draft.port ?? ''}
-                  disabled={!!busy}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      port: event.target.value ? event.target.valueAsNumber : null,
-                    })
-                  }
-                />
-              </Field>
+              {!build && (
+                <Field label={t('localService.port')}>
+                  <input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={draft.port ?? ''}
+                    disabled={!!busy}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        port: event.target.value ? event.target.valueAsNumber : null,
+                      })
+                    }
+                  />
+                </Field>
+              )}
             </div>
             <Field label={t('localService.directory')} hint={t('localService.directoryHint')}>
               <input
@@ -341,10 +457,29 @@ export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClos
                 maxLength={500}
                 value={draft.entry}
                 disabled={!!busy}
-                placeholder={draft.kind === 'npm' ? 'dev' : 'scripts/dev.ps1'}
+                placeholder={
+                  draft.kind === 'npm'
+                    ? defaultEntry
+                    : build
+                      ? 'scripts/build-local.ps1'
+                      : 'scripts/dev.ps1'
+                }
                 onChange={(event) => setDraft({ ...draft, entry: event.target.value })}
               />
             </Field>
+            {build && (
+              <Field
+                label={t('localBuild.outputDirectory')}
+                hint={t('localBuild.outputDirectoryHint')}
+              >
+                <input
+                  maxLength={500}
+                  value={draft.outputDirectory ?? ''}
+                  disabled={!!busy}
+                  onChange={(event) => setDraft({ ...draft, outputDirectory: event.target.value })}
+                />
+              </Field>
+            )}
             <label className="local-service-trust">
               <input
                 type="checkbox"
@@ -352,7 +487,7 @@ export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClos
                 disabled={!!busy}
                 onChange={(event) => setTrusted(event.target.checked)}
               />
-              <span>{t('localService.trust')}</span>
+              <span>{t(build ? 'localBuild.trust' : 'localService.trust')}</span>
             </label>
           </form>
         )}
@@ -366,10 +501,24 @@ export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClos
             {formatError(readProblem)}
           </p>
         )}
-        {!draft && state?.available && state.config && <LocalServiceOutput log={state.log} />}
+        {!draft && state?.available && state.config && (
+          <LocalServiceOutput log={state.log} mode={mode} />
+        )}
       </div>
       <footer className="dialog-footer">
-        {!draft &&
+        {build &&
+          !draft &&
+          readProblem == null &&
+          state?.available &&
+          state.config?.outputDirectory && (
+            <BuildOutputButton
+              busy={busy === 'open-output'}
+              disabled={!!busy}
+              onClick={() => void openOutput()}
+            />
+          )}
+        {!build &&
+          !draft &&
           !busy &&
           readProblem == null &&
           state?.available &&
@@ -414,18 +563,19 @@ export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClos
             <>
               {!active && (
                 <Button size="compact" disabled={!!busy} onClick={configure}>
-                  {t('localService.configure')}
+                  {t(build ? 'localBuild.configure' : 'localService.configure')}
                 </Button>
               )}
               {state.config && active && (
                 <LocalServiceButton
                   action="stop"
+                  mode={mode}
                   busy={busy === 'stop'}
                   disabled={!!busy || state.status === 'stopping'}
                   onClick={() => action('stop')}
                 />
               )}
-              {state.config && state.status === 'running' && (
+              {!build && state.config && state.status === 'running' && (
                 <LocalServiceButton
                   action="restart"
                   busy={busy === 'restart'}
@@ -436,6 +586,7 @@ export function LocalServiceDialog({ repo, onClose }: { repo: Repository; onClos
               {state.config && !active && (
                 <LocalServiceButton
                   action="start"
+                  mode={mode}
                   busy={busy === 'start'}
                   disabled={!!busy}
                   onClick={() => action('start')}

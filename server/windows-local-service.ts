@@ -4,7 +4,7 @@ import { createInterface } from 'node:readline';
 import { createHash } from 'node:crypto';
 import { statSync } from 'node:fs';
 import { AppError } from './errors.js';
-import type { LocalServiceTarget } from '../shared/local-service.js';
+import type { LocalServiceTarget, LocalTaskKind } from '../shared/local-service.js';
 import type { ErrorCode } from '../shared/messages.js';
 import { windowsJobSource } from './windows-service-job.js';
 
@@ -26,7 +26,10 @@ ${windowsJobSource}
   'utf16le',
 ).toString('base64');
 
-type Event = { status: 'running' | 'starting' } | { error: ErrorCode; ownerPid?: number };
+type Event =
+  | { status: 'running' | 'starting' }
+  | { error: ErrorCode; ownerPid?: number }
+  | { exitCode: number };
 
 const failures: ReadonlyMap<string, ErrorCode> = new Map([
   ['busy', 'localServicePortBusy'],
@@ -96,11 +99,27 @@ export function localApplication(kind: LocalServiceTarget['kind']) {
   return kind === 'npm' ? projectNpm()?.cli : powershellPath();
 }
 
+export async function openWindowsDirectory(directory: string) {
+  await new Promise<void>((resolve, reject) => {
+    const explorer = spawn(
+      path.join(process.env.SystemRoot || 'C:\\Windows', 'explorer.exe'),
+      [quote(directory)],
+      { detached: true, stdio: 'ignore', windowsVerbatimArguments: true },
+    );
+    explorer.once('error', () => reject(new AppError('localBuildOutputOpen', 500)));
+    explorer.once('spawn', () => {
+      explorer.unref();
+      resolve();
+    });
+  });
+}
+
 export function startWindowsService(
   target: LocalServiceTarget,
   onEvent: (event: Event) => void,
   onLog: (text: string) => void,
   repository = target.directory,
+  mode: LocalTaskKind = 'service',
 ) {
   const npm = target.kind === 'npm' ? projectNpm() : undefined;
   if (target.kind === 'npm' && !npm) throw new AppError('localServiceToolMissing', 503);
@@ -134,7 +153,11 @@ export function startWindowsService(
         MEGIT_CHILD_ARGS: [executable, ...args].map(quote).join(' '),
         MEGIT_CHILD_CWD: target.directory,
         MEGIT_CHILD_PORT: String(target.port ?? 0),
-        MEGIT_CHILD_KEY: createHash('sha256').update(repository.toLowerCase()).digest('hex'),
+        MEGIT_CHILD_MODE: mode,
+        MEGIT_CHILD_KEY: createHash('sha256')
+          .update(mode === 'build' ? 'build\0' : '')
+          .update(repository.toLowerCase())
+          .digest('hex'),
       },
     },
   );
@@ -142,6 +165,8 @@ export function startWindowsService(
   protocol.on('line', (line) => {
     const [name, value] = line.split(' ');
     if (name === 'running' || name === 'starting') onEvent({ status: name });
+    if (mode === 'build' && name === 'completed' && /^\d+$/.test(value))
+      onEvent({ exitCode: Number(value) });
     const error = failures.get(name);
     if (error) {
       const ownerPid = Number(value);

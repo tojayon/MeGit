@@ -26,7 +26,8 @@ async function setup(outputs: unknown[], onRequest?: () => void) {
   const { root, repo, cleanup } = await fixture();
   const approval = { ...input, repositoryPath: repo };
   const services = new LocalServices(path.join(root, 'data'));
-  cleanups.push(cleanup, () => services.close());
+  const builds = new LocalServices(path.join(root, 'data'), 'build');
+  cleanups.push(cleanup, () => services.close(), () => builds.close());
   await mkdir(path.join(repo, 'scripts'));
   await writeFile(path.join(repo, 'README.md'), '# Example\n');
   await writeFile(path.join(repo, '.env'), 'TOKEN=never-send-this');
@@ -44,6 +45,7 @@ async function setup(outputs: unknown[], onRequest?: () => void) {
       return JSON.stringify(outputs.shift());
     },
     services,
+    builds,
   });
   const messages = [{ role: 'user' as const, content: 'Generate a local launch script' }];
   const grants = new Map<string, ProjectGrant>();
@@ -66,12 +68,31 @@ async function setup(outputs: unknown[], onRequest?: () => void) {
     project,
     messages,
     services,
+    builds,
     requests,
     settings,
     approval,
     repository,
   };
 }
+
+it.skipIf(process.platform !== 'win32')('saves an approved AI build entry without running it or changing the service', async () => {
+  const file = { path: 'scripts/build-local.ps1', content: 'exit 0\n' };
+  const build = { kind: 'powershell', directory: '.', entry: file.path };
+  const { repo, delivery, approval, builds, services, requests } = await setup([
+    { summary: 'Prepare build', files: [file], build },
+  ]);
+  const plan = await delivery.prepare(approval);
+  expect(plan).toMatchObject({ build, buildAvailable: true });
+  expect(requests[0]).toContain('propagate native tool exit codes');
+  await expect(delivery.apply(plan.id, { configure: true })).rejects.toMatchObject({ code: 'projectInvalid' });
+  await expect(readFile(path.join(repo, file.path))).rejects.toMatchObject({ code: 'ENOENT' });
+  expect(await delivery.apply(plan.id, { configure: true, trusted: true })).toMatchObject({
+    configured: true, configuredBuild: true, written: [file.path],
+  });
+  expect(await builds.state(repo)).toMatchObject({ config: build, status: 'stopped', log: '' });
+  expect((await services.state(repo)).config).toBeNull();
+});
 
 it('requires the same conversation grant to read or apply, and invalidates plans after revoke', async () => {
   const { repo, project, approval, messages, requests } = await setup([

@@ -38,6 +38,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop/build.ps1
 
 安装包在 `desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`。正常构建不会自动签名或发布。对外分发前请配置发布者签名，并在干净的 Windows 环境验收安装、覆盖升级、卸载保留、外链、复制和导出。内置 Node 版本及其官方 ZIP 的固定 SHA-256 在 `build.ps1` 中一起维护。
 
+也可以在 MeGit 中登记其自身的仓库，在「本地构建 → 配置构建」选择 PowerShell，工作目录填写 `.`，脚本路径填写 `scripts/build-local.ps1`，产物目录填写 `desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis`。该入口会安装锁定的根目录依赖、调用桌面打包脚本，并在成功时输出安装包路径及 SHA-256。构建工具须已安装并可从 PATH 访问。
+
 仅准备资源：给构建脚本加 `-PrepareOnly`。随后运行 `node --test desktop/backend.test.mjs` 验证打包的后端；运行 `cargo test --locked --release --target x86_64-pc-windows-msvc --manifest-path desktop/src-tauri/Cargo.toml` 验证窗口导航规则。网页版构建与测试仍可独立运行。
 
 ## 在 GitHub 构建和发版

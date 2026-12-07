@@ -129,7 +129,8 @@ export function createApp(options: { dataDirectory: string }) {
   const store = new WorkspaceStore(options.dataDirectory);
   const network = new NetworkSettings(options.dataDirectory);
   const services = new LocalServices(options.dataDirectory);
-  app.locals.closeLocalServices = () => services.close();
+  const builds = new LocalServices(options.dataDirectory, 'build');
+  app.locals.closeLocalServices = () => Promise.all([services.close(), builds.close()]);
   const token = randomBytes(32).toString('hex');
   app.disable('x-powered-by');
   app.use((req, res, next) => {
@@ -223,6 +224,7 @@ export function createApp(options: { dataDirectory: string }) {
       {
         repository,
         services,
+        builds,
         mergeReview: async (boardId, edgeId, selection) => {
           const view = await runRelationMerge(boardId, edgeId, { ...selection, step: 'review' });
           if (!('reviewKey' in view)) throw new AppError('aiMergeReviewChanged', 409);
@@ -274,6 +276,25 @@ export function createApp(options: { dataDirectory: string }) {
     res.json(
       await services.cardStates(workspace.repositories.filter((repo) => heads.has(repo.id))),
     );
+  });
+  app.get('/api/local-builds', async (req, res) => {
+    const workspace = await store.read();
+    const board = workspace.boards.find(({ id }) => id === req.query.boardId);
+    if (!board) throw new AppError('boardMissing', 404);
+    const heads = new Set(board.nodes.filter((node) => !node.ref).map((node) => node.repoId));
+    res.json(await builds.cardStates(workspace.repositories.filter((repo) => heads.has(repo.id) && !repo.archived)));
+  });
+  app.get('/api/repositories/:id/local-build', async (req, res) => {
+    res.json(await builds.state((await editableRepository(req.params.id)).path));
+  });
+  app.put('/api/repositories/:id/local-build', async (req, res) => {
+    res.json(await builds.save((await editableRepository(req.params.id)).path, req.body));
+  });
+  app.post('/api/repositories/:id/local-build', async (req, res) => {
+    res.json(await builds.action((await editableRepository(req.params.id)).path, req.body));
+  });
+  app.post('/api/repositories/:id/local-build/open-output', async (req, res) => {
+    res.json(await builds.openOutput((await editableRepository(req.params.id)).path, req.body));
   });
   app.get('/api/repositories/:id/local-service', async (req, res) => {
     res.json(await services.state((await registeredRepository(req.params.id)).path));

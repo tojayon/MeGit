@@ -61,3 +61,24 @@ exit $LASTEXITCODE
 | B | PowerShell 脚本 | `.` | `scripts/dev.ps1` | `5173` |
 
 任选一种，审核并保存后点「启动」。也可先在项目根目录用 `npm --ignore-scripts --workspaces=false run dev` 或 `powershell.exe -NoProfile -NonInteractive -File scripts/dev.ps1` 试跑。试跑结束后先按 `Ctrl+C` 停止，再交给 MeGit，避免端口冲突。
+
+## 一次性构建脚本（Windows）
+
+在 **仓库详情 → 本地构建 → 配置构建** 中填写已有的 npm 脚本名（例如 `build`），或填写相对于工作目录的 PowerShell 路径（例如 `scripts/build-local.ps1`）。目录、脚本名及执行策略沿用上面的入口规则。保存后，在 HEAD 卡片的启动按钮右边点击锤子开始构建；只有构建配置时也会显示锤子。
+
+- 入口以前台、无交互方式运行一次并退出，`0` 表示成功，其他退出码表示失败。等待实际构建工具完成并传回其退出码。
+- 复用项目已有的构建命令。输出关键进度、错误和实际产物路径。构建无需端口，持续监听、发布和部署走单独流程。
+- 运行中点击卡片构建按钮可以查看日志并取消。取消会结束 MeGit 启动的进程组，已写入的文件可能仍在。完成后可打开日志并再次构建。
+- 可在构建配置中填写相对于工作目录的「产物目录」，例如 `dist`、`release` 或 `.`，允许构建时才生成目录。保存后，在「本地构建」底栏随时点击「打开产物文件夹」，即可在 Windows 文件资源管理器中查看已有产物。打开时目录必须实际存在且位于该工作目录及登记工作树内。
+- 在已授权的 AI「仓库读写」会话中，可以发送「阅读本仓库的构建说明，创建 `scripts/build-local.ps1` 并配置 MeGit 本地构建。复用现有构建命令，保留退出码并打印产物位置。」核对预览后可仅写入文件，或同时保存构建配置。
+
+以下脚本适用于已有 `npm run build` 且产物在 `dist` 的项目。将工作目录配置为仓库根目录。
+
+```powershell
+$ErrorActionPreference = 'Stop'
+& npm.cmd --ignore-scripts --workspaces=false run build
+$buildExit = $LASTEXITCODE
+if ($buildExit -ne 0) { exit $buildExit }
+Write-Output "Build output: $(Join-Path (Get-Location) 'dist')"
+exit 0
+```

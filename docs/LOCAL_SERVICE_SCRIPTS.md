@@ -2,6 +2,16 @@
 
 [简体中文](LOCAL_SERVICE_SCRIPTS.zh-CN.md)
 
+## One-shot local builds
+
+Open **Repository details → Local build → Configure build** and choose a script from the working directory's `package.json`, such as `build`, or a relative PowerShell entry, such as `scripts/build-local.ps1`. The entry and directory rules below also apply to builds.
+
+Optionally set **Output directory** relative to the working directory (for example, `dist`, `release`, or `.`). The folder may be created during a build. In **Local build**, select **Open output folder** at any build status to open it in Windows File Explorer. The directory must exist within that working directory and belong to the same worktree.
+
+Run the build tool in the foreground, wait for it to finish, and propagate its exit code. Exit `0` indicates success. Print diagnostics and the artifact location, and keep watch, server, publish and deploy commands separate. The HEAD card shows a hammer to the right of the service control when both are configured. Click it to start, then open the log to cancel or run another build.
+
+With repository write access enabled, ask the AI assistant to read the project's build instructions and generate a one-shot PowerShell entry for MeGit. Review its file preview and optionally save the build configuration before starting manually.
+
 **The repository provides a start entry; MeGit starts, stops, and restarts it.** No separate stop or restart script or MeGit-specific manifest is needed. Save one local configuration per registered worktree under **Repository details → Local service → Configure**. Saving does not start the service.
 
 ## Entry format

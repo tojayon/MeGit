@@ -3,13 +3,14 @@ import type {
   LocalServiceAction,
   LocalServiceCardState,
   LocalServiceState,
+  LocalTaskKind,
 } from '../../shared/local-service';
 import { request } from './api';
 
 type Snapshot = { boardId: string; cards: LocalServiceCardState[]; problem: unknown };
 const noCards: LocalServiceCardState[] = [];
 
-export function useLocalServiceCards(boardId: string, enabled: boolean) {
+export function useLocalServiceCards(boardId: string, enabled: boolean, mode: LocalTaskKind = 'service') {
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const [pending, setPending] = useState<Map<string, LocalServiceAction>>(() => new Map());
   const operations = useRef(new Map<string, LocalServiceAction>());
@@ -25,7 +26,7 @@ export function useLocalServiceCards(boardId: string, enabled: boolean) {
       try {
         if (document.hidden || operations.current.size) return;
         const cards = await request<LocalServiceCardState[]>(
-          `/local-services?${new URLSearchParams({ boardId })}`,
+          `/local-${mode}s?${new URLSearchParams({ boardId })}`,
           { signal: controller.signal },
         );
         if (current()) {
@@ -53,7 +54,7 @@ export function useLocalServiceCards(boardId: string, enabled: boolean) {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [boardId, enabled]);
+  }, [boardId, enabled, mode]);
 
   const execute = useCallback(
     async (repoId: string, action: LocalServiceAction, revision: string) => {
@@ -63,7 +64,7 @@ export function useLocalServiceCards(boardId: string, enabled: boolean) {
       setPending(new Map(operations.current));
       try {
         const next = await request<LocalServiceState>(
-          `/repositories/${encodeURIComponent(repoId)}/local-service`,
+          `/repositories/${encodeURIComponent(repoId)}/local-${mode}`,
           {
             method: 'POST',
             body: JSON.stringify({ action, revision }),
@@ -80,6 +81,7 @@ export function useLocalServiceCards(boardId: string, enabled: boolean) {
                         revision: next.config?.revision ?? null,
                         status: next.status,
                         runningSince: next.runningSince,
+                        exitCode: next.exitCode,
                         error: next.error,
                       }
                     : card,
@@ -93,7 +95,7 @@ export function useLocalServiceCards(boardId: string, enabled: boolean) {
         setPending(new Map(operations.current));
       }
     },
-    [boardId],
+    [boardId, mode],
   );
 
   const current = enabled && snapshot?.boardId === boardId ? snapshot : undefined;

@@ -1006,6 +1006,7 @@ code {
 }
 .repository-card {
   --repository-notch-border: var(--border-strong);
+  --repository-task-offset: calc(var(--local-service-card-notch-inset) + var(--local-service-card-notch-gap));
   width: var(--repository-card-width);
   border-radius: var(--radius-panel);
 }
@@ -1015,8 +1016,14 @@ code {
 .local-service-card-tray {
   position: absolute;
   top: calc(-1px - var(--local-service-card-button-size) / 2);
-  right: calc(var(--local-service-card-notch-inset) + var(--local-service-card-notch-gap) - 1px);
+  right: calc(var(--repository-task-offset) - 1px);
   z-index: 1;
+}
+.repository-card:has(> .local-build-card-tray) {
+  --repository-build-spacing: calc(var(--local-service-card-button-size) + var(--space-3));
+}
+.repository-card:has(> .local-build-card-tray) > .local-service-card-tray:not(.local-build-card-tray) {
+  margin-inline-end: var(--repository-build-spacing);
 }
 .local-service-card-controls {
   --service-action-bg: var(--surface);
@@ -1030,6 +1037,14 @@ code {
   --service-action-icon: var(--sync-pull-text);
 }
 .local-service-card-controls[data-status='running'] {
+  --service-action-bg: var(--danger);
+  --service-action-icon: var(--canvas);
+}
+.local-build-card-controls[data-build-state='succeeded'] {
+  --service-action-bg: var(--sync-pull-bg);
+  --service-action-icon: var(--sync-pull-text);
+}
+.local-build-card-controls[data-build-state='failed'] {
   --service-action-bg: var(--danger);
   --service-action-icon: var(--canvas);
 }
@@ -1048,7 +1063,7 @@ code {
   }
   .repository-card > .local-service-card-tray {
     top: calc(var(--local-service-card-button-size) / -2);
-    right: calc(var(--local-service-card-notch-inset) + var(--local-service-card-notch-gap));
+    right: var(--repository-task-offset);
   }
   .react-flow__node.context-related .repository-card:not(.is-selected):has(> .local-service-card-tray) {
     --repository-notch-border: var(--edge-neutral);
@@ -1087,6 +1102,25 @@ code {
   .repository-card:has(> .local-service-card-tray)::after {
     --outline-inset: 1px;
     background: var(--surface);
+  }
+  .repository-card:has(> .local-build-card-tray):has(> .local-service-card-tray:not(.local-build-card-tray))::before,
+  .repository-card:has(> .local-build-card-tray):has(> .local-service-card-tray:not(.local-build-card-tray))::after {
+    clip-path: shape(
+      from var(--corner) 0,
+      hline to calc(var(--notch-left) - var(--repository-build-spacing)),
+      arc to calc(var(--notch-right) - var(--repository-build-spacing)) 0 of var(--notch-radius) var(--notch-depth) ccw,
+      hline to var(--notch-left),
+      arc to var(--notch-right) 0 of var(--notch-radius) var(--notch-depth) ccw,
+      hline to calc(100% - var(--corner)),
+      arc to 100% var(--corner) of var(--corner) cw,
+      vline to calc(100% - var(--corner)),
+      arc to calc(100% - var(--corner)) 100% of var(--corner) cw,
+      hline to var(--corner),
+      arc to 0 calc(100% - var(--corner)) of var(--corner) cw,
+      vline to var(--corner),
+      arc to var(--corner) 0 of var(--corner) cw,
+      close
+    );
   }
 }
 .local-service-card-controls .icon-button {

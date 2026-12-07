@@ -53,7 +53,13 @@ test('圆形服务按钮半嵌在卡片上沿，悬停和启停不移动按钮',
     });
   const stopped = await getGeometry();
   expect(stopped.centerOffset).toBeCloseTo(0, 0);
-  expect(stopped.rightInset).toBeCloseTo(26, 0);
+  const build = card.getByRole('button', { name: '开始构建', exact: true });
+  const buildBox = (await build.boundingBox())!;
+  const startBox = (await start.boundingBox())!;
+  expect(startBox.x + startBox.width).toBeLessThan(buildBox.x);
+  expect(startBox.y).toBeCloseTo(buildBox.y, 0);
+  const cardBounds = (await card.boundingBox())!;
+  expect(cardBounds.x + cardBounds.width - buildBox.x - buildBox.width).toBeCloseTo(26, 0);
   expect(stopped.buttonHit).toBe(true);
   await expect(start).toHaveCSS('border-radius', '50%');
   await expect(start).toHaveCSS('background-color', 'rgb(170, 224, 98)');
@@ -97,6 +103,60 @@ test('圆形服务按钮半嵌在卡片上沿，悬停和启停不移动按钮',
   expect(await getGeometry()).toEqual(stopped);
   await stop.click();
   await expect(start).toBeEnabled();
+});
+
+test('从仓库详情配置一次性构建，HEAD 卡片可启动并查看结果', async ({ page, request }) => {
+  test.skip(process.platform !== 'win32');
+  const example = await fixture();
+  const { token } = await (await request.get('/api/session')).json();
+  const headers = { 'X-MeGit-Token': token };
+  try {
+    await commitFile(example.repo);
+    await writeFile(path.join(example.repo, 'build.ps1'), 'New-Item -ItemType Directory -Force dist | Out-Null\nWrite-Output "Edge build output"\nexit 0\n');
+    const workspace = await (await request.get('/api/workspace', { headers })).json();
+    workspace.repositories = [{ id: 'build-repo', name: '构建示例', path: example.repo }];
+    workspace.boards[0].nodes = [
+      { id: 'build-card', repoId: 'build-repo', position: { x: 150, y: 260 } },
+      { id: 'build-branch', repoId: 'build-repo', ref: 'refs/heads/main', position: { x: 490, y: 260 } },
+    ];
+    workspace.boards[0].edges = [];
+    workspace.boards[0].groups = [];
+    expect((await request.put('/api/workspace', { headers, data: workspace })).ok()).toBe(true);
+    await page.goto('/');
+    const card = page.locator('[data-id="build-card"]').getByTestId('repository-node');
+    await card.getByRole('button', { name: '查看构建示例', exact: true }).click();
+    await page.getByRole('button', { name: '本地构建', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: '本地构建', exact: true });
+    await dialog.getByRole('button', { name: '配置构建' }).click();
+    await expect(dialog.getByRole('spinbutton')).toHaveCount(0);
+    await dialog.getByRole('combobox').selectOption('powershell');
+    await dialog.getByRole('textbox', { name: '脚本相对路径（.ps1）' }).fill('build.ps1');
+    await dialog.getByRole('textbox', { name: '产物目录（可选）' }).fill('dist');
+    await dialog.getByRole('checkbox', { name: /我已审核构建脚本/ }).check();
+    await dialog.getByRole('button', { name: '保存配置' }).click();
+    await expect(dialog.getByRole('status')).toHaveText('待构建');
+    const openOutput = dialog.getByRole('button', { name: '打开产物文件夹' });
+    await expect(openOutput).toBeEnabled();
+    await openOutput.click();
+    await expect(dialog.getByRole('alert')).toContainText('产物目录不存在');
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-id="build-branch"] .local-build-card-tray')).toHaveCount(0);
+    await card.getByRole('button', { name: '开始构建', exact: true }).click();
+    await card.getByRole('button', { name: '构建成功，查看日志' }).click({ timeout: 35000 });
+    await expect(dialog.getByLabel('构建日志')).toContainText('Edge build output');
+    await expect(openOutput).toBeEnabled();
+    await page.route('**/local-build/open-output', async (route) => {
+      expect(route.request().method()).toBe('POST');
+      expect(route.request().postDataJSON()).toEqual({ revision: expect.any(String) });
+      await route.fulfill({ json: { opened: true } });
+    });
+    const opened = page.waitForResponse('**/local-build/open-output');
+    await openOutput.click();
+    expect((await opened).ok()).toBe(true);
+    await expect(dialog.getByRole('button', { name: '开始构建' })).toBeEnabled();
+  } finally {
+    await example.cleanup();
+  }
 });
 
 test('无悬停的触屏可以直接点击服务按钮', async ({ browser, baseURL }) => {
@@ -413,6 +473,15 @@ test('本地服务规范示例适配明亮英文窄屏', async ({ page }) => {
   await expect(cardStart).toBeFocused();
   await expect(uptime).toHaveCount(0);
   await expect.poll(measure).toEqual(stoppedSize);
+  const build = card.getByRole('button', { name: 'Start build', exact: true });
+  expect((await build.boundingBox())!.x).toBeGreaterThan(startBox.x + startBox.width);
+  await build.press('Enter');
+  await card.getByRole('button', { name: 'Build succeeded, view log', exact: true }).press('Enter');
+  const buildDialog = page.getByRole('dialog', { name: 'Local build', exact: true });
+  await expect(buildDialog.getByLabel('Build log')).toContainText('dist/');
+  await expect(buildDialog.getByRole('button', { name: 'Open output folder' })).toBeVisible();
+  await expect.poll(() => buildDialog.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
+  await page.keyboard.press('Escape');
   const example = page.getByRole('region', { name: 'Local service', exact: true });
   const header = example.locator('header');
   const footer = example.locator('footer');

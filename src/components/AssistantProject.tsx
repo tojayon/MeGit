@@ -40,6 +40,8 @@ export function ProjectReview({
 }) {
   const { t } = useTranslation();
   const [trusted, setTrusted] = useState(false);
+  const target = plan.build ?? plan.service;
+  const available = plan.build ? plan.buildAvailable : plan.serviceAvailable;
   return (
     <section
       ref={reviewRef}
@@ -92,20 +94,30 @@ export function ProjectReview({
           </pre>
         </details>
       ))}
-      {plan.service && (
+      {target && (
         <div className="assistant-project-config">
-          <strong>{t('projectDelivery.service')}</strong>
+          <strong>{t(plan.build ? 'localBuild.title' : 'projectDelivery.service')}</strong>
           <p>
-            <code>{plan.service.entry}</code>
+            <code>{target.entry}</code>
           </p>
           <p>
-            {t('localService.directory')}: <code>{plan.service.directory}</code> ·{' '}
-            {plan.service.port == null
-              ? t('projectDelivery.portNone')
-              : t('localService.listenPort', { port: plan.service.port })}
+            {t('localService.directory')}: <code>{target.directory}</code>
+            {plan.service && (
+              <>
+                {' '}
+                ·{' '}
+                {plan.service.port == null
+                  ? t('projectDelivery.portNone')
+                  : t('localService.listenPort', { port: plan.service.port })}
+              </>
+            )}
           </p>
-          {plan.replacesService && <p className="muted">{t('projectDelivery.configReplaces')}</p>}
-          {plan.serviceAvailable ? (
+          {(plan.replacesService || plan.replacesBuild) && (
+            <p className="muted">
+              {t(plan.build ? 'localBuild.configReplaces' : 'projectDelivery.configReplaces')}
+            </p>
+          )}
+          {available ? (
             <label className="assistant-diff-option">
               <input
                 type="checkbox"
@@ -113,25 +125,27 @@ export function ProjectReview({
                 disabled={busy || locked}
                 onChange={(event) => setTrusted(event.target.checked)}
               />
-              <span>{t('projectDelivery.trust')}</span>
+              <span>{t(plan.build ? 'localBuild.trust' : 'projectDelivery.trust')}</span>
             </label>
           ) : (
-            <p className="muted">{t('errors.localServiceUnavailable')}</p>
+            <p className="muted">
+              {t(plan.build ? 'errors.localBuildUnavailable' : 'errors.localServiceUnavailable')}
+            </p>
           )}
         </div>
       )}
       {!locked && (
         <div className="settings-actions">
           <Button
-            variant={plan.serviceAvailable ? 'default' : 'primary'}
+            variant={available ? 'default' : 'primary'}
             disabled={busy}
             onClick={() => apply(false)}
           >
             {t('projectDelivery.filesOnly')}
           </Button>
-          {plan.serviceAvailable && (
+          {available && (
             <Button variant="primary" disabled={!trusted || busy} onClick={() => apply(true)}>
-              {t('projectDelivery.saveConfig')}
+              {t(plan.build ? 'localBuild.saveConfig' : 'projectDelivery.saveConfig')}
             </Button>
           )}
         </div>
@@ -174,7 +188,11 @@ export function ProjectOutcome({
               </ul>
             </>
           )}
-          {result.configured && <p>{t('projectDelivery.configured')}</p>}
+          {result.configured && (
+            <p>
+              {t(result.configuredBuild ? 'localBuild.configured' : 'projectDelivery.configured')}
+            </p>
+          )}
         </div>
       )}
       {!!(error || result?.error) && (

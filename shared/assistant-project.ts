@@ -14,11 +14,15 @@ export interface ProjectPlan {
   service?: LocalServiceTarget;
   serviceAvailable?: boolean;
   replacesService?: boolean;
+  build?: Omit<LocalServiceTarget, 'port'>;
+  buildAvailable?: boolean;
+  replacesBuild?: boolean;
 }
 
 export interface ProjectResult {
   written: string[];
   createdDirectories: string[];
   configured: boolean;
+  configuredBuild?: boolean;
   error?: ErrorInfo;
 }

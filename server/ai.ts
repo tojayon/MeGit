@@ -211,6 +211,7 @@ export function aiRouter(
     repository: (id: string) => Promise<Repository>;
     proxy: () => Promise<string | undefined>;
     services?: LocalServices;
+    builds?: LocalServices;
     mergeReview?: (boardId: string, edgeId: string, selection: RelationMergeSelection) => Promise<RelationMergeView>;
     autoMerge?: (
       boardId: string, edgeId: string, selection: RelationMergeSelection, reviewKey: string,
@@ -267,6 +268,7 @@ export function aiRouter(
         repository: assistant.repository,
         settings: async () => projectSettings(await load()),
         services: assistant.services,
+        builds: assistant.builds,
         complete: async (approved, messages, signal) => {
           const transport = await getTransport();
           const config = await load();

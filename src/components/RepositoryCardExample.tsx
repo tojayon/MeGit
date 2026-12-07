@@ -4,6 +4,8 @@ import type { GitAction, RepoState } from '../../shared/types';
 import type { LocalServiceCardState } from '../../shared/local-service';
 import { RepositoryCard } from './RepositoryCard';
 import { LocalServiceCardControls } from './LocalServiceCardControls';
+import { LocalBuildCardButton } from './LocalBuildCardButton';
+import { LocalServiceExample } from './LocalServiceDialog';
 import { RepositoryShortcutControl } from './RepositoryShortcutControl';
 import { Dialog } from './Dialogs';
 import { Button } from './Button';
@@ -19,6 +21,8 @@ export function RepositoryCardExample() {
   const [showWorktree, setShowWorktree] = useState(false);
   const [version, setVersion] = useState('1.2.3');
   const [versionDraft, setVersionDraft] = useState<string | null>(null);
+  const [built, setBuilt] = useState(false);
+  const [showBuild, setShowBuild] = useState(false);
   const repo = { id: 'card-example', name: 'MeGit / repository-with-a-long-name', path: '' };
   const [service, setService] = useState<LocalServiceCardState>({
     repoId: 'card-example',
@@ -75,21 +79,36 @@ export function RepositoryCardExample() {
         busy=""
         onWorktree={() => setShowWorktree(true)}
         serviceControls={
-          <LocalServiceCardControls
-            service={service}
-            onAction={async (action) =>
-              setService({
-                ...service,
-                status: action === 'stop' ? 'stopped' : 'running',
-                runningSince: action === 'stop' ? undefined : Date.now(),
-              })
-            }
-          />
+          <>
+            <LocalServiceCardControls
+              service={service}
+              onAction={async (action) =>
+                setService({
+                  ...service,
+                  status: action === 'stop' ? 'stopped' : 'running',
+                  runningSince: action === 'stop' ? undefined : Date.now(),
+                })
+              }
+            />
+            <LocalBuildCardButton
+              build={{
+                repoId: repo.id,
+                revision: 'preview',
+                status: 'stopped',
+                exitCode: built ? 0 : undefined,
+              }}
+              onStart={async () => setBuilt(true)}
+              onOpen={() => setShowBuild(true)}
+            />
+          </>
         }
         onGenerate={generateMessage}
         onOpen={() => {}}
         onAction={runAction}
       />
+      {showBuild && (
+        <LocalServiceExample name={repo.name} mode="build" onClose={() => setShowBuild(false)} />
+      )}
       {showWorktree && (
         <Dialog
           title={t('repository.worktree')}

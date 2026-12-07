@@ -36,6 +36,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File desktop/build.ps1
 
 Find the installer in `desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/`. This build does not sign or publish it automatically. Sign releases and test installation, upgrade, data retention, links, clipboard and export on a clean Windows system before distribution. Maintain the bundled Node version and the pinned SHA-256 of its official ZIP together in `build.ps1`.
 
+To build MeGit from its own local build control, register the MeGit repository, select PowerShell under **Local build → Configure build**, set the working directory to `.`, the script path to `scripts/build-local.ps1`, and the output directory to `desktop/src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis`. This entry installs the locked root dependencies, invokes the desktop builder, and prints the installer path and SHA-256 on success. The build tools must already be installed and available on PATH.
+
 Add `-PrepareOnly` to stage the assets without generating an installer. Then use `node --test desktop/backend.test.mjs` to test the bundled backend and `cargo test --locked --release --target x86_64-pc-windows-msvc --manifest-path desktop/src-tauri/Cargo.toml` to test window navigation. Browser builds and tests remain independent.
 
 ## Build and release on GitHub

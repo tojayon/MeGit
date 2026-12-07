@@ -47,6 +47,7 @@ public static class MeGitService {
   [DllImport("kernel32.dll", SetLastError=true)] static extern bool IsProcessInJob(IntPtr process, IntPtr job, out bool member);
   [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
   [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr handle);
+  [DllImport("kernel32.dll", SetLastError=true)] static extern bool GetExitCodeProcess(IntPtr process, out uint code);
   [DllImport("kernel32.dll")] static extern IntPtr GetStdHandle(int index);
   [DllImport("kernel32.dll", SetLastError=true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
   [DllImport("kernel32.dll", SetLastError=true)] static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, IntPtr value, IntPtr size, IntPtr previous, IntPtr previousSize);
@@ -104,7 +105,7 @@ public static class MeGitService {
     return value;
   }
 
-  static void Launch(IntPtr job, string file, string args, string cwd) {
+  static IntPtr Launch(IntPtr job, string file, string args, string cwd) {
     var size = IntPtr.Zero;
     InitializeProcThreadAttributeList(IntPtr.Zero, 2, 0, ref size);
     if (size == IntPtr.Zero) throw new Win32Exception();
@@ -127,7 +128,7 @@ public static class MeGitService {
         ProcessInfo process;
         Require(CreateProcess(file, new StringBuilder(args), IntPtr.Zero, IntPtr.Zero, true, 0x08080000, IntPtr.Zero, cwd, ref startup, out process));
         CloseHandle(process.Thread);
-        CloseHandle(process.Handle);
+        return process.Handle;
       } finally { DeleteProcThreadAttributeList(attributes); }
     } finally {
       Marshal.FreeHGlobal(values);
@@ -138,15 +139,16 @@ public static class MeGitService {
   public static void Run() {
     string file = Take("FILE"), args = Take("ARGS"), cwd = Take("CWD"), key = Take("KEY");
     int port = Int32.Parse(Take("PORT"));
+    bool build = Take("MODE") == "build";
     using (var mutex = new Mutex(false, "Local\\MeGitService-" + key)) {
       try { if (!mutex.WaitOne(0)) { Console.WriteLine("duplicate"); return; } }
       catch (AbandonedMutexException) { }
-      try { Monitor(file, args, cwd, port); }
+      try { Monitor(file, args, cwd, port, build); }
       finally { mutex.ReleaseMutex(); }
     }
   }
 
-  static void Monitor(string file, string args, string cwd, int port) {
+  static void Monitor(string file, string args, string cwd, int port, bool build) {
     var stop = new ManualResetEvent(false);
     var thread = new Thread(() => {
       try { Console.OpenStandardInput().ReadByte(); }
@@ -164,13 +166,25 @@ public static class MeGitService {
     }
     if (stop.WaitOne(0)) return;
     IntPtr job = CreateJobObject(IntPtr.Zero, null);
+    IntPtr process = IntPtr.Zero;
     Require(job != IntPtr.Zero);
     try {
       var limits = new Limits();
       limits.Basic.Flags = 0x2000;
       Require(SetInformationJobObject(job, 9, ref limits, Marshal.SizeOf(typeof(Limits))));
       if (stop.WaitOne(0)) return;
-      Launch(job, file, args, cwd);
+      process = Launch(job, file, args, cwd);
+      if (build) {
+        Console.WriteLine("running");
+        while (!stop.WaitOne(150)) {
+          if (Active(job) != 0) continue;
+          uint code;
+          Require(GetExitCodeProcess(process, out code));
+          Console.WriteLine("completed " + code);
+          return;
+        }
+        return;
+      }
       var wait = Stopwatch.StartNew();
       bool running = false;
       while (!stop.WaitOne(150)) {
@@ -193,7 +207,10 @@ public static class MeGitService {
           var deadline = Stopwatch.StartNew();
           while (deadline.ElapsedMilliseconds < 4500 && Active(job) != 0) Thread.Sleep(30);
         }
-      } finally { CloseHandle(job); }
+      } finally {
+        if (process != IntPtr.Zero) CloseHandle(process);
+        CloseHandle(job);
+      }
     }
   }
 }

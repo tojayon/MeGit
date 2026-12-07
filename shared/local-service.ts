@@ -5,6 +5,7 @@ export interface LocalServiceTarget {
   directory: string;
   entry: string;
   port: number | null;
+  outputDirectory?: string;
 }
 
 export interface LocalServiceConfig extends LocalServiceTarget {
@@ -12,6 +13,7 @@ export interface LocalServiceConfig extends LocalServiceTarget {
 }
 
 export type LocalServiceAction = 'start' | 'stop' | 'restart';
+export type LocalTaskKind = 'service' | 'build';
 
 export interface ActiveLocalService {
   repoId: string;
@@ -24,6 +26,7 @@ export interface LocalServiceCardState {
   status: LocalServiceState['status'];
   runningSince?: number;
   error?: ErrorInfo;
+  exitCode?: number;
 }
 
 export interface LocalServiceState {
@@ -33,5 +36,6 @@ export interface LocalServiceState {
   runningSince?: number;
   error?: ErrorInfo;
   ownerPid?: number;
+  exitCode?: number;
   log: string;
 }

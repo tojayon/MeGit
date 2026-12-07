@@ -8,6 +8,7 @@ import {
   FileCode2,
   GitBranch,
   GitCommitHorizontal,
+  Hammer,
   LoaderCircle,
   Minus,
   Plus,
@@ -729,6 +730,7 @@ export function RepositoryPanel({
   const { t } = useTranslation();
   const showWorktree = cardUsesWorktree(cardRef, state);
   const [showLocalService, setShowLocalService] = useState(false);
+  const [showLocalBuild, setShowLocalBuild] = useState(false);
   const [showShortcut, setShowShortcut] = useState(false);
   const { message, setMessage, busy, executeAction, generateCommit } = useRepositoryActions({
     repo,
@@ -801,6 +803,10 @@ export function RepositoryPanel({
           >
             <Terminal size={16} />
           </IconButton>
+          {showWorktree && <IconButton label={t('localBuild.title')} onClick={() => setShowLocalBuild(true)}
+            placement={bottomNavigation ? 'top' : 'bottom'}>
+            <Hammer size={16} />
+          </IconButton>}
           <RepositoryInfo repo={repo} state={state} />
         </>
       }
@@ -908,6 +914,9 @@ export function RepositoryPanel({
       )}
       {showLocalService && (
         <LocalServiceDialog key={repo.id} repo={repo} onClose={() => setShowLocalService(false)} />
+      )}
+      {showLocalBuild && (
+        <LocalServiceDialog key={repo.id + ':build'} repo={repo} mode="build" onClose={() => setShowLocalBuild(false)} />
       )}
     </aside>
   );

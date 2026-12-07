@@ -1,6 +1,8 @@
 import { useTranslation } from 'react-i18next';
 import { RepositoryCard } from './RepositoryCard';
 import { LocalServiceCardControls } from './LocalServiceCardControls';
+import { LocalBuildCardButton } from './LocalBuildCardButton';
+import { LocalServiceDialog } from './LocalServiceDialog';
 import { useLocalServiceCards } from '../lib/use-local-service-cards';
 import type { LocalServiceAction, LocalServiceCardState } from '../../shared/local-service';
 import { useRepositoryActions } from '../lib/use-repository-actions';
@@ -121,6 +123,11 @@ type RepoNode = Node<
     servicePending?: LocalServiceAction;
     serviceProblem?: unknown;
     onServiceAction: ReturnType<typeof useLocalServiceCards>['execute'];
+    build?: LocalServiceCardState;
+    buildPending?: boolean;
+    buildProblem?: unknown;
+    onBuildAction: ReturnType<typeof useLocalServiceCards>['execute'];
+    onBuildLog: (repo: Repository) => void;
     onOpen: (id: string) => void;
     onWorktree: (id: string) => void;
     boardId: string;
@@ -182,15 +189,19 @@ const RepositoryNode = memo(function RepositoryNode({ id, data, selected }: Node
       }
       showWorktree={cardUsesWorktree(data.ref, state)}
       onWorktree={() => data.onWorktree(id)}
-      serviceControls={data.service && !data.ref && state && !state.error && (
-        <LocalServiceCardControls
+      serviceControls={!data.ref && state && !state.error && <>
+        {data.service && <LocalServiceCardControls
           key={`${repo.id}:${repo.path}`}
           service={data.service}
           pending={data.servicePending}
           readProblem={data.serviceProblem}
           onAction={(action, revision) => data.onServiceAction(repo.id, action, revision)}
-        />
-      )}
+        />}
+        {data.build && <LocalBuildCardButton key={`build:${repo.id}:${repo.path}`}
+          build={data.build} pending={data.buildPending} readProblem={data.buildProblem}
+          onStart={(revision) => data.onBuildAction(repo.id, 'start', revision)}
+          onOpen={() => data.onBuildLog(repo)} />}
+      </>}
       onOpen={() => onOpen(id)}
     >
       <RepositoryPorts name={repo.name} />
@@ -413,6 +424,9 @@ function CanvasContents({
   const { preferences } = usePreferences();
   const localServices = useLocalServiceCards(board.id, board.nodes.some((node) => !node.ref));
   const serviceByRepo = new Map(localServices.cards.map((service) => [service.repoId, service]));
+  const localBuilds = useLocalServiceCards(board.id, board.nodes.some((node) => !node.ref), 'build');
+  const buildByRepo = new Map(localBuilds.cards.map((build) => [build.repoId, build]));
+  const [buildLog, setBuildLog] = useState<Repository | null>(null);
   const { zoomIn, zoomOut, fitView, screenToFlowPosition } = useReactFlow();
   const flowStore = useStoreApi<CanvasNode, CanvasEdge>();
   const updateNodeInternals = useUpdateNodeInternals();
@@ -657,6 +671,11 @@ function CanvasContents({
             servicePending: localServices.pending.get(node.repoId),
             serviceProblem: localServices.problem,
             onServiceAction: localServices.execute,
+            build: buildByRepo.get(node.repoId),
+            buildPending: localBuilds.pending.has(node.repoId),
+            buildProblem: localBuilds.problem,
+            onBuildAction: localBuilds.execute,
+            onBuildLog: setBuildLog,
             onOpen: onSelectRepo,
             boardId: board.id,
             onState: onRepositoryState,
@@ -1725,6 +1744,7 @@ function CanvasContents({
           />
         )}
       </div>
+      {buildLog && <LocalServiceDialog repo={buildLog} mode="build" onClose={() => setBuildLog(null)} />}
       {relationAction && (relationAction.shortcut.type === 'merge' ? (
         <RelationMergeDialog
           boardId={board.id}

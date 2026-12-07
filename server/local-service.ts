@@ -8,10 +8,16 @@ import type {
   LocalServiceConfig,
   LocalServiceState,
   LocalServiceTarget,
+  LocalTaskKind,
 } from '../shared/local-service.js';
 import { AppError, errorInfo } from './errors.js';
+import type { ErrorCode } from '../shared/messages.js';
 import { resolveRepository, runGit } from './git.js';
-import { localApplication, startWindowsService } from './windows-local-service.js';
+import {
+  localApplication,
+  openWindowsDirectory,
+  startWindowsService,
+} from './windows-local-service.js';
 
 const targetSchema = z.strictObject({
   kind: z.enum(['npm', 'powershell']),
@@ -21,11 +27,16 @@ const targetSchema = z.strictObject({
 });
 const revision = z.uuid();
 const savedSchema = targetSchema.extend({
+  outputDirectory: z.string().trim().min(1).max(500).optional(),
   revision,
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
   fingerprintVersion: z.literal(2).optional(),
 });
 const saveSchema = targetSchema.extend({ revision: revision.nullable(), trusted: z.literal(true) });
+const buildSaveSchema = saveSchema
+  .omit({ port: true })
+  .extend({ outputDirectory: savedSchema.shape.outputDirectory })
+  .transform((target) => ({ ...target, port: null }));
 const actionSchema = z.strictObject({ action: z.enum(['start', 'stop', 'restart']), revision });
 const available = process.platform === 'win32';
 const repositoryKey = (root: string) => path.resolve(root).toLowerCase();
@@ -35,7 +46,10 @@ const active = (record: Runtime | undefined) =>
 
 type Saved = z.infer<typeof savedSchema>;
 type Supervisor = ReturnType<typeof startWindowsService>;
-type Runtime = Pick<LocalServiceState, 'status' | 'log' | 'error' | 'ownerPid' | 'runningSince'> & {
+type Runtime = Pick<
+  LocalServiceState,
+  'status' | 'log' | 'error' | 'ownerPid' | 'runningSince' | 'exitCode'
+> & {
   supervisor?: Supervisor;
 };
 
@@ -160,8 +174,18 @@ export class LocalServices {
   private readonly directory: string;
   private closing = false;
 
-  constructor(directory: string) {
-    this.directory = path.join(directory, 'local-services');
+  constructor(
+    directory: string,
+    private readonly mode: LocalTaskKind = 'service',
+  ) {
+    this.directory = path.join(directory, mode === 'build' ? 'local-builds' : 'local-services');
+  }
+
+  private taskCode(
+    suffix:
+      'Unavailable' | 'Changed' | 'Review' | 'Storage' | 'Active' | 'Limit' | 'Launch' | 'Exited',
+  ): ErrorCode {
+    return this.mode === 'build' ? `localBuild${suffix}` : `localService${suffix}`;
   }
 
   activeServices(repositories: readonly { id: string; path: string }[]): ActiveLocalService[] {
@@ -195,6 +219,7 @@ export class LocalServices {
               status: record?.status ?? 'stopped',
               runningSince: record?.status === 'running' ? record.runningSince : undefined,
               error: record?.error,
+              exitCode: record?.exitCode,
             } satisfies LocalServiceCardState;
           } catch (error) {
             return {
@@ -216,7 +241,7 @@ export class LocalServices {
       return savedSchema.parse(JSON.parse(await readFile(this.filename(key), 'utf8')));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
-      throw new AppError('localServiceStorage', 500);
+      throw new AppError(this.taskCode('Storage'), 500);
     }
   }
 
@@ -225,12 +250,13 @@ export class LocalServices {
     const saved = available ? await this.read(key) : null;
     const config: LocalServiceConfig | null =
       saved &&
-      targetSchema.extend({ revision }).parse({
+      targetSchema.extend({ revision, outputDirectory: savedSchema.shape.outputDirectory }).parse({
         kind: saved.kind,
         directory: saved.directory,
         entry: saved.entry,
         port: saved.port,
         revision: saved.revision,
+        outputDirectory: saved.outputDirectory,
       });
     const record = this.records.get(key);
     return {
@@ -241,12 +267,13 @@ export class LocalServices {
       log: cleanedLog(record?.log ?? ''),
       error: record?.error,
       ownerPid: record?.ownerPid,
+      exitCode: record?.exitCode,
     };
   }
 
   private async exclusive<T>(key: string, run: () => Promise<T>) {
-    if (!available || this.closing) throw new AppError('localServiceUnavailable', 503);
-    if (this.pending.has(key)) throw new AppError('localServiceActive', 409);
+    if (!available || this.closing) throw new AppError(this.taskCode('Unavailable'), 503);
+    if (this.pending.has(key)) throw new AppError(this.taskCode('Active'), 409);
     this.pending.add(key);
     try {
       return await run();
@@ -269,7 +296,7 @@ export class LocalServices {
       await rename(temporary, filename);
     } catch {
       await rm(temporary, { force: true }).catch(() => {});
-      throw new AppError('localServiceStorage', 500);
+      throw new AppError(this.taskCode('Storage'), 500);
     }
   }
 
@@ -278,14 +305,14 @@ export class LocalServices {
     input: unknown,
     reviewed?: { entryHash: string; reference: string; commit: string },
   ) {
-    const parsed = saveSchema.safeParse(input);
+    const parsed = (this.mode === 'build' ? buildSaveSchema : saveSchema).safeParse(input);
     if (!parsed.success) throw new AppError('localServiceInvalid');
     const key = repositoryKey(root);
     return this.exclusive(key, async () => {
       const previous = await this.read(key);
       if (parsed.data.revision !== (previous?.revision ?? null))
-        throw new AppError('localServiceChanged', 409);
-      if (this.records.get(key)?.supervisor) throw new AppError('localServiceActive', 409);
+        throw new AppError(this.taskCode('Changed'), 409);
+      if (this.records.get(key)?.supervisor) throw new AppError(this.taskCode('Active'), 409);
       const target: LocalServiceTarget = {
         kind: parsed.data.kind,
         directory: relative(parsed.data.directory, true),
@@ -294,6 +321,9 @@ export class LocalServices {
             ? relative(parsed.data.entry, false)
             : parsed.data.entry,
         port: parsed.data.port,
+        ...('outputDirectory' in parsed.data && typeof parsed.data.outputDirectory === 'string'
+          ? { outputDirectory: relative(parsed.data.outputDirectory, true) }
+          : {}),
       };
       const inspected = await inspect(root, target, !!reviewed);
       if (
@@ -302,7 +332,7 @@ export class LocalServices {
           inspected.gitState?.reference !== reviewed.reference ||
           inspected.gitState?.commit !== reviewed.commit)
       )
-        throw new AppError('localServiceReview', 409);
+        throw new AppError(this.taskCode('Review'), 409);
       await this.write(key, {
         ...target,
         fingerprint: inspected.fingerprint,
@@ -314,20 +344,44 @@ export class LocalServices {
     });
   }
 
+  async openOutput(root: string, input: unknown) {
+    const parsed = z.strictObject({ revision }).safeParse(input);
+    if (!parsed.success || this.mode !== 'build') throw new AppError('localServiceInvalid');
+    const key = repositoryKey(root);
+    return this.exclusive(key, async () => {
+      const saved = await this.read(key);
+      if (!saved || saved.revision !== parsed.data.revision)
+        throw new AppError('localBuildChanged', 409);
+      if (!saved.outputDirectory) throw new AppError('localBuildOutputPath');
+      let output: string;
+      try {
+        if (repositoryKey(await resolveRepository(root)) !== key) throw new Error();
+        const directory = await within(root, relative(saved.directory, true), true);
+        output = await within(directory, relative(saved.outputDirectory, true), true);
+        if (repositoryKey(await resolveRepository(output)) !== key) throw new Error();
+      } catch {
+        throw new AppError('localBuildOutputPath');
+      }
+      await openWindowsDirectory(output);
+      return { opened: true };
+    });
+  }
+
   async action(root: string, input: unknown) {
     const parsed = actionSchema.safeParse(input);
-    if (!parsed.success) throw new AppError('localServiceInvalid');
+    if (!parsed.success || (this.mode === 'build' && parsed.data.action === 'restart'))
+      throw new AppError('localServiceInvalid');
     const key = repositoryKey(root);
     return this.exclusive(key, async () => {
       const { action, revision } = parsed.data;
       const saved = await this.read(key);
-      if (!saved || saved.revision !== revision) throw new AppError('localServiceChanged', 409);
+      if (!saved || saved.revision !== revision) throw new AppError(this.taskCode('Changed'), 409);
       const record = this.records.get(key);
       if (action === 'stop') {
         await this.stop(record);
         return this.state(root);
       }
-      if (action === 'start' && active(record)) throw new AppError('localServiceActive', 409);
+      if (action === 'start' && active(record)) throw new AppError(this.taskCode('Active'), 409);
       const inspectApproved = async (fingerprint?: string) => {
         const current = await inspect(root, saved, fingerprint === undefined).catch(
           (error: unknown) => {
@@ -335,7 +389,7 @@ export class LocalServices {
               error instanceof AppError &&
               ['localServicePath', 'localServiceInvalid'].includes(error.code)
             )
-              throw new AppError('localServiceReview', 409);
+              throw new AppError(this.taskCode('Review'), 409);
             throw error;
           },
         );
@@ -344,7 +398,7 @@ export class LocalServices {
             ? current.legacyFingerprint !== saved.fingerprint
             : current.fingerprint !== fingerprint
         )
-          throw new AppError('localServiceReview', 409);
+          throw new AppError(this.taskCode('Review'), 409);
         return current;
       };
       let approved = await inspectApproved(
@@ -363,9 +417,9 @@ export class LocalServices {
         else await record.supervisor.done;
         approved = await inspectApproved(approved.fingerprint);
       }
-      if (this.closing) throw new AppError('localServiceUnavailable', 503);
+      if (this.closing) throw new AppError(this.taskCode('Unavailable'), 503);
       if ([...this.records.values()].filter((item) => item.supervisor).length >= 12)
-        throw new AppError('localServiceLimit', 409);
+        throw new AppError(this.taskCode('Limit'), 409);
       this.launch(key, approved.target);
       return this.state(root);
     });
@@ -377,6 +431,7 @@ export class LocalServices {
       if (!record.supervisor) this.records.delete(id);
     }
     const record: Runtime = { status: 'starting', log: '' };
+    let exitCode: number | undefined;
     const supervisor = startWindowsService(
       target,
       (event) => {
@@ -385,9 +440,18 @@ export class LocalServices {
           if (event.status === 'running' && record.status !== 'running')
             record.runningSince = Date.now();
           record.status = event.status;
+        } else if ('exitCode' in event) {
+          exitCode = event.exitCode;
         } else {
           record.status = 'failed';
-          record.error = { code: event.error };
+          record.error = {
+            code:
+              event.error === 'localServiceLaunch'
+                ? this.taskCode('Launch')
+                : event.error === 'localServiceActive'
+                  ? this.taskCode('Active')
+                  : event.error,
+          };
           record.ownerPid = event.ownerPid;
         }
       },
@@ -395,6 +459,7 @@ export class LocalServices {
         record.log = (record.log + text).slice(-16000);
       },
       key,
+      this.mode,
     );
     this.records.set(key, record);
     record.supervisor = supervisor;
@@ -404,9 +469,12 @@ export class LocalServices {
         record.status = 'stopped';
         delete record.error;
         delete record.ownerPid;
+      } else if (exitCode !== undefined) {
+        record.exitCode = exitCode;
+        record.status = exitCode === 0 ? 'stopped' : 'failed';
       } else if (active(record)) {
         record.status = 'failed';
-        record.error = { code: 'localServiceExited' };
+        record.error = { code: this.taskCode('Exited') };
       }
     });
   }

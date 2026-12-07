@@ -1,10 +1,11 @@
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { readFile, realpath, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, realpath, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import * as windowsService from '../server/windows-local-service.js';
 import { createApp } from '../server/app.js';
 import type { Workspace } from '../shared/types.js';
 import { commitFile, fixture, git } from './fixtures.js';
@@ -52,8 +53,8 @@ async function setup() {
   });
   expect(saved.ok).toBe(true);
   const url = `${base}/api/repositories/test-service/local-service`;
-  const call = async (method = 'GET', body?: unknown, extra = {}) => {
-    const response = await fetch(url, {
+  const call = async (method = 'GET', body?: unknown, extra = {}, endpoint = url) => {
+    const response = await fetch(endpoint, {
       method,
       headers: { ...headers, ...extra },
       body: JSON.stringify(body),
@@ -97,6 +98,81 @@ const config = {
 };
 
 describe.skipIf(process.platform !== 'win32')('本地服务', () => {
+  it('单次构建按退出码报告结果，保留输出并独立于服务配置', async () => {
+    const { call, repo, root, url } = await setup();
+    const opener = vi.spyOn(windowsService, 'openWindowsDirectory').mockResolvedValue(undefined);
+    cleanups.push(async () => opener.mockRestore());
+    const build = (method = 'GET', body?: unknown) =>
+      call(method, body, {}, url.replace(/local-service$/, 'local-build'));
+    const openOutput = (revision: string) =>
+      call('POST', { revision }, {}, url.replace(/local-service$/, 'local-build/open-output'));
+    const entry = 'build.ps1';
+    const setupBuild = {
+      kind: 'powershell', entry, directory: '.', outputDirectory: 'build output', trusted: true,
+    };
+    await writeFile(path.join(repo, entry), 'Write-Output "fixture build"\nexit 0\n');
+    expect((await build('PUT', { ...setupBuild, outputDirectory: '../outside', revision: null })).status).toBe(400);
+    expect((await build('PUT', { ...setupBuild, revision: null })).status).toBe(200);
+    const savedConfig = (await build()).data.config;
+    const revision = savedConfig.revision;
+    expect(savedConfig.outputDirectory).toBe('build output');
+    expect((await openOutput(revision)).data.code).toBe('localBuildOutputPath');
+    const output = path.join(repo, 'build output');
+    await symlink(root, output, 'junction');
+    expect((await openOutput(revision)).data.code).toBe('localBuildOutputPath');
+    expect(opener).not.toHaveBeenCalled();
+    await unlink(output);
+    await mkdir(output);
+    expect((await openOutput(revision)).status).toBe(200);
+    expect(opener).toHaveBeenCalledExactlyOnceWith(await realpath(output));
+    expect((await call()).data.config).toBeNull();
+    expect((await build('POST', { action: 'start', revision })).status).toBe(200);
+    await expect
+      .poll(async () => (await build()).data, { timeout: 40000 })
+      .toMatchObject({
+        status: 'stopped',
+        exitCode: 0,
+        log: expect.stringContaining('fixture build'),
+      });
+    expect((await openOutput(revision)).status).toBe(200);
+    await writeFile(path.join(repo, entry), 'Write-Output "fixture failure"\nexit 7\n');
+    expect((await build('POST', { action: 'start', revision })).data.code).toBe('localBuildReview');
+    const saved = await build('PUT', { ...setupBuild, revision });
+    expect(saved.status).toBe(200);
+    expect((await openOutput(revision)).data.code).toBe('localBuildChanged');
+    expect(
+      (await build('POST', { action: 'start', revision: saved.data.config.revision })).status,
+    ).toBe(200);
+    await expect
+      .poll(async () => (await build()).data, { timeout: 40000 })
+      .toMatchObject({
+        status: 'failed',
+        exitCode: 7,
+        log: expect.stringContaining('fixture failure'),
+      });
+    expect((await openOutput(saved.data.config.revision)).status).toBe(200);
+    await writeFile(path.join(repo, 'package.json'), '{"scripts":{"build":"node slow-build.cjs"}}');
+    await writeFile(path.join(repo, 'slow-build.cjs'), 'setTimeout(() => {}, 60000);\n');
+    const slow = await build('PUT', {
+      ...setupBuild,
+      kind: 'npm',
+      entry: 'build',
+      revision: saved.data.config.revision,
+    });
+    expect(slow.status).toBe(200);
+    const slowRevision = slow.data.config.revision;
+    expect((await build('POST', { action: 'start', revision: slowRevision })).status).toBe(200);
+    await expect.poll(async () => (await build()).data.status, { timeout: 40000 }).toBe('running');
+    expect((await openOutput(slowRevision)).status).toBe(200);
+    expect((await build('POST', { action: 'start', revision: slowRevision })).data.code).toBe(
+      'localBuildActive',
+    );
+    const cancelled = await build('POST', { action: 'stop', revision: slowRevision });
+    expect(cancelled.data.status).toBe('stopped');
+    expect(cancelled.data).not.toHaveProperty('exitCode');
+    expect((await openOutput(slowRevision)).status).toBe(200);
+  }, 150000);
+
   it('要求显式审核，不接受跨源请求、越界路径或任意操作载荷', async () => {
     const { call, repo, url } = await setup();
     await packageFile(repo, 43210);
@@ -121,7 +197,9 @@ describe.skipIf(process.platform !== 'win32')('本地服务', () => {
     // The supervisor allows 30 seconds for the service to begin listening.
     const startupTimeout = 40000;
     const expectRunning = () =>
-      expect.poll(async () => (await call()).data.status, { timeout: startupTimeout }).toBe('running');
+      expect
+        .poll(async () => (await call()).data.status, { timeout: startupTimeout })
+        .toBe('running');
     const { call, repo, root } = await setup();
     const entry = 'start.ps1';
     const source = 'Start-Sleep -Seconds 120\n';

@@ -157,6 +157,16 @@ export const errorMessages = {
   localServicePortBusy: '配置的端口已被其他进程占用。请手动停止占用者，或修改服务和端口配置。',
   localServiceExited: '服务进程已退出。请查看日志。',
   localServiceTimeout: '服务未在 30 秒内监听配置的端口，已停止本次启动的进程。请查看日志。',
+  localBuildUnavailable: '本地构建需要 Windows，或 MeGit 正在关闭。',
+  localBuildChanged: '构建配置已变更。请刷新配置后重试。',
+  localBuildReview: '构建入口与已审核的配置不一致。请检查工作目录和脚本，再重新保存配置。',
+  localBuildStorage: '无法读写本地构建配置。请检查 MeGit 数据目录。',
+  localBuildActive: '该工作树已有构建任务或操作在运行。请取消或等待完成。',
+  localBuildLimit: '同时最多运行 12 个构建任务。请等待或取消另一个任务。',
+  localBuildLaunch: '无法启动构建监督进程或构建命令。请查看日志。',
+  localBuildExited: '构建进程退出时未返回构建结果。请查看日志。',
+  localBuildOutputPath: '产物目录不存在或不在当前仓库工作目录内，请检查构建配置。',
+  localBuildOutputOpen: '无法启动文件资源管理器。',
 } as const;
 export type ErrorCode = keyof typeof errorMessages;
 export interface ErrorInfo {
