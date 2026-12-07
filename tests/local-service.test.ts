@@ -116,7 +116,7 @@ describe.skipIf(process.platform !== 'win32')('本地服务', () => {
     );
   }, 15000);
 
-  it('保留旧配置的授权，并在提交和切换分支后继续启停未变更的入口', { timeout: 120000 }, async () => {
+  it('保留旧配置的授权，并在提交和切换分支后继续启停未变更的入口', async () => {
     // PowerShell startup can take several seconds on a loaded Windows CI runner.
     // The supervisor allows 30 seconds for the service to begin listening.
     const startupTimeout = 40000;
@@ -170,7 +170,7 @@ describe.skipIf(process.platform !== 'win32')('本地服务', () => {
     expect((await action('restart')).data.code).toBe('localServiceReview');
     expect((await call()).data.status).toBe('running');
     expect((await action('stop')).data.status).toBe('stopped');
-  }, 45000);
+  }, 150000);
 
   it('IPv6 占用同样是冲突，不执行启动入口', async () => {
     const { call, repo } = await setup();
