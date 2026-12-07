@@ -399,7 +399,7 @@ test('合法长标题与摘要保留在详情，图上与导出不越出步骤�
   await expect(dialog.getByLabel('图上摘要')).toHaveValue(summary);
 });
 
-test('流程线随仓库分组折叠投影，聚焦上下游保留连接，步骤改为说明仍可读取', async ({
+test('流程图和小地图默认隐藏并按白板恢复；分组投影、上下游聚焦和说明转换保留连线', async ({
   page,
   request,
 }) => {
@@ -429,17 +429,33 @@ test('流程线随仓库分组折叠投影，聚焦上下游保留连接，步�
     expect((await request.put('/api/workspace', { headers, data: current })).ok()).toBe(true);
     await page.setViewportSize({ width: 1440, height: 1000 });
     await page.goto('/');
-    await expect(page.locator('.process-edge-path')).toHaveCount(4);
-    const flowVisibility = page.getByRole('button', { name: '隐藏流程图', exact: true });
-    await flowVisibility.click();
-    await expect(flowVisibility).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByTestId('flow-step')).toHaveCount(0);
     await expect(page.locator('.process-edge-path')).toHaveCount(0);
+    await expect(page.getByTestId('rf__minimap')).toHaveCount(0);
+    const flowVisibility = page.getByTestId('canvas-flowchart-visibility');
+    await expect(flowVisibility).toHaveAttribute('aria-pressed', 'true');
+    const minimap = page.getByRole('button', { name: '流程缩略图', exact: true });
+    await expect(minimap).toHaveAttribute('aria-pressed', 'false');
+    await expect(flowVisibility).toHaveAccessibleName('显示流程图');
+    await flowVisibility.click();
+    await expect(page.getByTestId('flow-step')).toHaveCount(3);
+    await minimap.click();
+    await expect(page.getByTestId('rf__minimap')).toBeVisible();
+    await page.reload();
+    await expect(flowVisibility).toHaveAccessibleName('隐藏流程图');
+    await expect(flowVisibility).toHaveAttribute('aria-pressed', 'false');
+    await expect(minimap).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByTestId('flow-step')).toHaveCount(3);
+    await flowVisibility.click();
+    await minimap.click();
+    await expect(page.locator('.process-edge-path')).toHaveCount(0);
+    await expect(minimap).toHaveAttribute('aria-pressed', 'false');
+    await page.reload();
+    await expect(flowVisibility).toHaveAccessibleName('显示流程图');
+    await expect(flowVisibility).toHaveAttribute('aria-pressed', 'true');
+    await expect(minimap).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('.react-flow__node[data-id="group"]')).toBeVisible();
     await expect(page.locator('[data-edge-id="repo-relation"]')).toBeVisible();
     expect((await store.read()).connections).toHaveLength(4);
-    const minimap = page.getByRole('button', { name: '流程缩略图', exact: true });
-    await minimap.click();
     await page.getByRole('button', { name: '锁定缩放', exact: true }).click();
     await page.reload();
     await expect(flowVisibility).toHaveAttribute('aria-pressed', 'true');

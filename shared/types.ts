@@ -276,6 +276,14 @@ export type RelationMergeResult =
   | { phase: 'committed' | 'aborted'; state: RepoState };
 export type RelationMergeView = Extract<RelationMergeResult, { phase: 'review' | 'pending' }>;
 export type RelationMergeAdvice = { text: string; message: string | null };
+export type RelationAutoMergeResult =
+  | { phase: 'committed'; state: RepoState; resolved: string[]; summary: string; gitOnlyCount?: number; partialReviewed?: string[] }
+  | {
+      phase: 'paused';
+      reason: 'unsupported' | 'policy' | 'checks' | 'model' | 'output';
+      paths: string[];
+      detail?: string;
+    };
 export interface IntegrationState {
   state: 'integrated' | 'pending' | 'unknown';
   sourceHead: string | null;

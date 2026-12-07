@@ -8,6 +8,7 @@ import type {
   IntegrationHistory,
   RelationAction,
   RelationMergeAdvice,
+  RelationAutoMergeResult,
   RelationMergeRequest,
   RelationMergeResult,
   RelationMergeSelection,
@@ -24,6 +25,7 @@ import { errorMessages, type ErrorInfo } from '../../shared/messages';
 import type {
   RepositoryEditPreview, RepositoryEditRequest, RepositoryEditSnapshot, RepositoryEditTarget,
 } from '../../shared/repository-files';
+import type { ConflictBatchResult, ConflictRead, ConflictSave, ConflictSnapshot, PendingMerge } from '../../shared/relation-conflicts';
 
 let session: Promise<string> | undefined;
 async function token() {
@@ -110,10 +112,34 @@ export const api = {
       `/boards/${encodeURIComponent(boardId)}/relations/${encodeURIComponent(edgeId)}/merge`,
       { method: 'POST', body: JSON.stringify(action), signal },
     ),
+  readMergeConflict: (boardId: string, edgeId: string, selection: RelationMergeSelection, edit: ConflictRead, signal: AbortSignal) =>
+    request<ConflictSnapshot>(
+      `/boards/${encodeURIComponent(boardId)}/relations/${encodeURIComponent(edgeId)}/merge/conflict`,
+      { method: 'POST', body: JSON.stringify({ selection, edit }), signal },
+    ),
+  saveMergeConflict: (boardId: string, edgeId: string, selection: RelationMergeSelection, edit: ConflictSave) =>
+    request<PendingMerge>(
+      `/boards/${encodeURIComponent(boardId)}/relations/${encodeURIComponent(edgeId)}/merge/conflict`,
+      { method: 'PUT', body: JSON.stringify({ selection, edit }) },
+    ),
+  resolvePendingWithAi: (boardId: string, edgeId: string, selection: RelationMergeSelection, reviewKey: string, guidance: string, signal: AbortSignal) =>
+    request<ConflictBatchResult>('/ai/assist', {
+      method: 'POST', signal, body: JSON.stringify({
+        kind: 'resolvePending', boardId, edgeId, selection, reviewKey, guidance, approved: true,
+        language: i18n.resolvedLanguage === 'en' ? 'en' : 'zh-CN',
+      }),
+    }),
   reviewMergeWithAi: (boardId: string, edgeId: string, selection: RelationMergeSelection, reviewKey: string, signal: AbortSignal) =>
     request<{ kind: 'mergeReview' } & RelationMergeAdvice>('/ai/assist', {
       method: 'POST', signal, body: JSON.stringify({
         kind: 'mergeReview', boardId, edgeId, selection, reviewKey, approved: true,
+        language: i18n.resolvedLanguage === 'en' ? 'en' : 'zh-CN',
+      }),
+    }),
+  mergeWithAi: (boardId: string, edgeId: string, selection: RelationMergeSelection, reviewKey: string, guidance: string, signal: AbortSignal) =>
+    request<RelationAutoMergeResult>('/ai/assist', {
+      method: 'POST', signal, body: JSON.stringify({
+        kind: 'autoMerge', boardId, edgeId, selection, reviewKey, guidance, approved: true,
         language: i18n.resolvedLanguage === 'en' ? 'en' : 'zh-CN',
       }),
     }),

@@ -457,12 +457,12 @@ function CanvasContents({
   );
   const [minimapVisible, setMinimapVisible] = useViewState(
     viewKey(board.id, 'canvas-minimap'),
-    true,
+    false,
     isBoolean,
   );
   const [hideFlowchart, setHideFlowchart] = useViewState(
     viewKey(board.id, 'canvas-hide-flowchart'),
-    false,
+    true,
     isBoolean,
   );
   const [focus, setFocus] = useViewState<{ ids: string[]; context: boolean } | null>(
@@ -1677,7 +1677,8 @@ function CanvasContents({
               <button
                 type="button"
                 className="canvas-tool"
-                aria-label={t('canvas.hideFlowchart')}
+                aria-label={t(hideFlowchart ? 'canvas.showFlowchart' : 'canvas.hideFlowchart')}
+                data-testid="canvas-flowchart-visibility"
                 aria-pressed={hideFlowchart}
                 onClick={() => {
                   if (!hideFlowchart) {

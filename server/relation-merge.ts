@@ -4,9 +4,11 @@ import path from 'node:path';
 import { z } from 'zod';
 import { cardUsesWorktree, isCardRef } from '../shared/card-refs.js';
 import { diffOptions, prepareMergeArguments } from '../shared/git-commands.js';
-import type { RelationMergeRequest, RelationMergeResult, RelationMergeView, RepoState } from '../shared/types.js';
+import type { RelationMergeRequest, RelationMergeResult, RelationMergeSelection, RelationMergeView, RepoState } from '../shared/types.js';
+import type { ConflictRead, ConflictSave } from '../shared/relation-conflicts.js';
 import { AppError } from './errors.js';
 import { fetchLocalCommit, queueAction, readRepository, runGit } from './git.js';
+import { inspectRelationConflict, writeRelationConflict } from './relation-conflicts.js';
 
 type Context = {
   boardId: string;
@@ -132,8 +134,8 @@ async function pending(repo: string, session: Session, state: RepoState) {
   }, session.sourceHead, session.targetHead);
 }
 
-export function localRelationMerge(context: Context, request: RelationMergeRequest): Promise<RelationMergeResult> {
-  const { source, target, dataDirectory, boardId, edgeId, validate } = context;
+function mergeSession(context: Context, request: RelationMergeSelection) {
+  const { source, target, dataDirectory, boardId, edgeId } = context;
   const owner = JSON.stringify([boardId, edgeId, source, target, request.source, request.target, request.sourceRepo, request.targetRepo, request.targetRef]);
   const directory = path.join(dataDirectory, 'relation-merges');
   const sessionFile = path.join(directory, `${createHash('sha256').update(target).digest('hex')}.json`);
@@ -141,6 +143,55 @@ export function localRelationMerge(context: Context, request: RelationMergeReque
     if (!cardUsesWorktree(request.targetRef, state) || state.head !== head)
       throw new AppError('relationActionChanged', 409);
   };
+  async function ownedSession(state: RepoState) {
+    if (state.operation !== 'merge') return;
+    const session = await readFile(sessionFile, 'utf8').then((text) => JSON.parse(text) as Session).catch(() => null);
+    if (!session || session.owner !== owner || session.targetHead !== state.head) return;
+    const readMergeFile = async (name: string) => {
+      const result = await localGit(target, ['rev-parse', '--path-format=absolute', '--git-path', name]);
+      return readFile(result.stdout.trimEnd(), 'utf8').catch(() => null);
+    };
+    const [heads, message] = await Promise.all([readMergeFile('MERGE_HEAD'), readMergeFile('MERGE_MSG')]);
+    if (heads?.trim() === session.sourceHead && message?.split(/\r?\n/, 1)[0] === mergeMarker(session)) return session;
+  }
+  return { directory, sessionFile, owner, validTarget, ownedSession };
+}
+
+export function localRelationConflict(context: Context, selection: RelationMergeSelection, edit: ConflictRead) {
+  return withConflictSession(context, selection, edit, () => inspectRelationConflict(context.target, edit));
+}
+
+export function saveLocalRelationConflict(context: Context, selection: RelationMergeSelection, edit: ConflictSave, signal?: AbortSignal) {
+  return withConflictSession(context, selection, edit, async (verify) => {
+    signal?.throwIfAborted();
+    await writeRelationConflict(context.target, edit, async () => { await verify(); }, signal);
+    const { state, active } = await verify();
+    return pending(context.target, active, state);
+  });
+}
+
+function withConflictSession<T>(context: Context, selection: RelationMergeSelection, edit: ConflictRead,
+  perform: (verify: () => Promise<{ state: RepoState; active: Session }>) => Promise<T>) {
+  const { target, validate } = context;
+  const { ownedSession, validTarget } = mergeSession(context, selection);
+  async function verify() {
+    await validate();
+    const state = await readRepository(target, true, true);
+    const active = await ownedSession(state);
+    if (!active || active.id !== edit.session || active.sourceHead !== selection.sourceHead || active.targetHead !== selection.targetHead)
+      throw new AppError('relationActionChanged', 409);
+    validTarget(state, active.targetHead);
+    return { state, active };
+  }
+  return queueAction(target, async () => {
+    await verify();
+    return perform(verify);
+  });
+}
+
+export function localRelationMerge(context: Context, request: RelationMergeRequest): Promise<RelationMergeResult> {
+  const { source, target, validate } = context;
+  const { directory, sessionFile, owner, validTarget, ownedSession } = mergeSession(context, request);
   async function verifyTips(state: RepoState) {
     validTarget(state, request.targetHead);
     const sourceHead = await hashAt(source, request.sourceRef).catch(() => null);
@@ -152,17 +203,6 @@ export function localRelationMerge(context: Context, request: RelationMergeReque
     await verifyTips(state);
     if (state.operation) throw new AppError('branchOperation', 409);
     if (state.changed) throw new AppError('dirtyPull', 409);
-  }
-  async function ownedSession(state: RepoState) {
-    if (state.operation !== 'merge') return;
-    const session = await readFile(sessionFile, 'utf8').then((text) => JSON.parse(text) as Session).catch(() => null);
-    if (!session || session.owner !== owner || session.targetHead !== state.head) return;
-    const readMergeFile = async (name: string) => {
-      const result = await localGit(target, ['rev-parse', '--path-format=absolute', '--git-path', name]);
-      return readFile(result.stdout.trimEnd(), 'utf8').catch(() => null);
-    };
-    const [heads, message] = await Promise.all([readMergeFile('MERGE_HEAD'), readMergeFile('MERGE_MSG')]);
-    if (heads?.trim() === session.sourceHead && message?.split(/\r?\n/, 1)[0] === mergeMarker(session)) return session;
   }
   return queueAction(target, async () => {
     await validate();

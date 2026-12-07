@@ -68,7 +68,11 @@ Repository cards belong on the same canvas as notes, decision nodes, and retry p
 
 The integration panel compares the selected source and target refs by commit ancestry. Inspect their common history and the commits the target still needs. For two local repositories, you can enable fast-forward integration or prepare a merge, inspect its staged result, and choose whether to commit or abort. Delivery links document intended handoffs. Build and deployment status belongs to your release process.
 
+After **Prepare merge**, open a conflicting text file to compare both versions and their common base. Edit the result and choose **Save and stage**, or authorize AI to resolve and stage the remaining eligible conflicts. Review the staged result before committing.
+
 ![Integration comparison with source and target lanes and four missing commits](docs/screenshots/integration.png)
+
+On a connection with local merging enabled, choose **Review and merge → Let AI merge**. Git handles independent changes; AI resolves text conflicts in batches, requests related committed context, reviews its work, and can correct clear problems. It commits locally after validation, never pushes, and pauses when a decision or manual handling is needed. The result identifies Git-only or partially reviewed files. Choose a local model endpoint to keep MeGit from sending content to a cloud AI service. Automated checks do not run project tests.
 
 ### 3. Explore branches, merges, and individual changes
 

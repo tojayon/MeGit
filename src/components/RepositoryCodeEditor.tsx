@@ -41,11 +41,15 @@ export default function RepositoryCodeEditor({
   value,
   disabled,
   onChange,
+  label,
+  maxLength = textEditLimit,
 }: {
   path: string;
   value: string;
   disabled: boolean;
   onChange: (content: string) => void;
+  label?: string;
+  maxLength?: number;
 }) {
   const { t } = useTranslation();
   const host = useRef<HTMLDivElement>(null);
@@ -66,7 +70,7 @@ export default function RepositoryCodeEditor({
         editability.of([]),
         locale.of([]),
         EditorState.changeFilter.of(
-          (transaction) => !transaction.docChanged || transaction.newDoc.length <= textEditLimit,
+          (transaction) => !transaction.docChanged || transaction.newDoc.length <= maxLength,
         ),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) onChange(update.state.doc.toString());
@@ -78,7 +82,7 @@ export default function RepositoryCodeEditor({
       editor.current = null;
       view.destroy();
     };
-  }, [editability, initial, locale, onChange, path]);
+  }, [editability, initial, locale, maxLength, onChange, path]);
 
   useEffect(() => {
     editor.current?.dispatch({
@@ -92,11 +96,11 @@ export default function RepositoryCodeEditor({
   useEffect(() => {
     editor.current?.dispatch({
       effects: locale.reconfigure([
-        EditorView.contentAttributes.of({ 'aria-label': t('repositoryFiles.content') }),
+        EditorView.contentAttributes.of({ 'aria-label': label ?? t('repositoryFiles.content') }),
         EditorState.phrases.of(t('repositoryFiles.editorPhrases', { returnObjects: true })),
       ]),
     });
-  }, [locale, t]);
+  }, [label, locale, t]);
 
   useEffect(() => {
     const view = editor.current;

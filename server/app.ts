@@ -14,7 +14,7 @@ import {
   integrateLocalRelation,
   currentBranchRef,
 } from './git.js';
-import type { GitAction, RelationMergeRequest, RepoState, Snapshot } from '../shared/types.js';
+import type { GitAction, RelationMergeRequest, RelationMergeSelection, RepoState, Snapshot } from '../shared/types.js';
 import { listRepositoryImages, readRepositoryImage } from './repository-images.js';
 import { readBranchTree, compareBranches } from './branch-tree.js';
 import { readIntegrationHistory } from './integration-history.js';
@@ -28,7 +28,10 @@ import { NetworkSettings, testNetworkProxy, withProxyFetch } from './network-pro
 import { LocalServices } from './local-service.js';
 import { inspectRepositoryEdit, listRepositoryFiles, previewRepositoryEdit, saveRepositoryEdit } from './repository-files.js';
 import { repositoryEditRequestSchema, repositoryEditSaveSchema, repositoryEditTargetSchema } from '../shared/repository-files.js';
-import { commitHashSchema as hashSchema, localRelationMerge, relationSelectionSchema } from './relation-merge.js';
+import { commitHashSchema as hashSchema, localRelationConflict, localRelationMerge, relationSelectionSchema, saveLocalRelationConflict } from './relation-merge.js';
+import { autoMerge } from './relation-auto-merge.js';
+import { conflictReadSchema, conflictSaveSchema } from '../shared/relation-conflicts.js';
+import { resolvePendingConflicts } from './relation-conflict-ai.js';
 
 const relationActionSchema = relationSelectionSchema.extend({ type: z.enum(['pull', 'push', 'integrate']) });
 const relationMergeSchema = z.discriminatedUnion('step', [
@@ -224,6 +227,24 @@ export function createApp(options: { dataDirectory: string }) {
           const view = await runRelationMerge(boardId, edgeId, { ...selection, step: 'review' });
           if (!('reviewKey' in view)) throw new AppError('aiMergeReviewChanged', 409);
           return view;
+        },
+        autoMerge: async (boardId, edgeId, selection, reviewKey, complete, signal) => {
+          const { context, normalized } = await relationMergeContext(boardId, edgeId, selection);
+          const review = await localRelationMerge(context, { ...normalized, step: 'review' });
+          if (review.phase !== 'review' || review.reviewKey !== reviewKey)
+            throw new AppError('aiMergeReviewChanged', 409);
+          return autoMerge(context, normalized, complete, signal);
+        },
+        resolvePending: async (boardId, edgeId, selection, reviewKey, complete, signal) => {
+          const { context, normalized } = await relationMergeContext(boardId, edgeId, selection);
+          const pending = await localRelationMerge(context, { ...normalized, step: 'review' });
+          if (pending.phase !== 'pending' || pending.reviewKey !== reviewKey || !pending.conflicts.length)
+            throw new AppError('aiMergeReviewChanged', 409);
+          return resolvePendingConflicts({
+            pending, complete, signal,
+            read: (edit) => localRelationConflict(context, normalized, edit),
+            save: (edit) => saveLocalRelationConflict(context, normalized, edit, signal),
+          });
         },
         proxy: () => network.proxy(),
         board: async (id) => {
@@ -447,7 +468,7 @@ export function createApp(options: { dataDirectory: string }) {
     }
     res.json({ state: await readRepository(targetPath) });
   });
-  async function runRelationMerge(boardId: string, edgeId: string, request: RelationMergeRequest) {
+  async function relationMergeContext(boardId: string, edgeId: string, request: RelationMergeSelection) {
     const selection = {
       ...request,
       sourceHead: request.sourceHead.toLowerCase(),
@@ -477,18 +498,35 @@ export function createApp(options: { dataDirectory: string }) {
       return [sourceRepo.path, targetRepo.path] as const;
     }
     const [source, target] = await resolveSelection();
-    return localRelationMerge({
+    const context = {
       boardId, edgeId, source, target, dataDirectory: options.dataDirectory,
       validate: async () => {
         const [latestSource, latestTarget] = await resolveSelection();
         if (latestSource !== source || latestTarget !== target) throw new AppError('relationActionChanged', 409);
       },
-    }, selection);
+    };
+    return { context, normalized: selection };
+  }
+  async function runRelationMerge(boardId: string, edgeId: string, request: RelationMergeRequest) {
+    const { context, normalized } = await relationMergeContext(boardId, edgeId, request);
+    return localRelationMerge(context, { ...request, ...normalized });
   }
   app.post('/api/boards/:boardId/relations/:edgeId/merge', async (req, res) => {
     const parsed = relationMergeSchema.safeParse(req.body);
     if (!parsed.success) throw new AppError('invalidAction');
     res.json(await runRelationMerge(req.params.boardId, req.params.edgeId, parsed.data));
+  });
+  app.post('/api/boards/:boardId/relations/:edgeId/merge/conflict', async (req, res) => {
+    const parsed = z.strictObject({ selection: relationSelectionSchema, edit: conflictReadSchema }).safeParse(req.body);
+    if (!parsed.success) throw new AppError('relationConflictUnsupported');
+    const { context, normalized } = await relationMergeContext(req.params.boardId, req.params.edgeId, parsed.data.selection);
+    res.json(await localRelationConflict(context, normalized, parsed.data.edit));
+  });
+  app.put('/api/boards/:boardId/relations/:edgeId/merge/conflict', async (req, res) => {
+    const parsed = z.strictObject({ selection: relationSelectionSchema, edit: conflictSaveSchema }).safeParse(req.body);
+    if (!parsed.success) throw new AppError('relationConflictUnsupported');
+    const { context, normalized } = await relationMergeContext(req.params.boardId, req.params.edgeId, parsed.data.selection);
+    res.json(await saveLocalRelationConflict(context, normalized, parsed.data.edit));
   });
   app.get('/api/repositories/:id/images', async (req, res) => {
     const repo = await repository(req.params.id);

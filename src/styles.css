@@ -5761,6 +5761,9 @@ details[open] > .repository-file-row > .repository-file-chevron {
 .dialog.wide.relation-merge-dialog {
   width: min(var(--relation-merge-dialog-width), calc(100vw - 32px));
 }
+.dialog.wide.relation-conflict-dialog {
+  width: min(var(--relation-conflict-dialog-width), calc(100vw - 32px));
+}
 .relation-merge-dialog[open] {
   display: flex;
   flex-direction: column;
@@ -5860,11 +5863,89 @@ details[open] > .repository-file-row > .repository-file-chevron {
   overflow-wrap: anywhere;
 }
 .relation-merge-sides ul,
+.relation-merge-auto-files,
 .relation-merge-conflicts ul {
   margin: var(--space-2) 0;
   padding-inline-start: var(--space-4);
   max-height: 12rem;
   overflow: auto;
+}
+.relation-conflict-workspace,
+.relation-conflict-versions {
+  display: grid;
+  gap: var(--space-3);
+}
+.relation-conflict-workspace {
+  grid-template-columns: minmax(0, var(--relation-conflict-nav-width)) minmax(0, 1fr);
+  margin-block-start: var(--space-3);
+}
+.relation-conflict-versions {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.relation-conflict-files,
+.relation-conflict-editor,
+.relation-conflict-ai {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.relation-conflict-files {
+  max-height: var(--relation-conflict-editor-height);
+  overflow: auto;
+}
+.relation-conflict-files button {
+  justify-content: flex-start;
+}
+.relation-conflict-files code {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.relation-conflict-files button[aria-pressed='true'] {
+  background: var(--accent-soft);
+}
+.relation-conflict-heading,
+.relation-conflict-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+.relation-conflict-actions {
+  justify-content: flex-end;
+}
+.relation-conflict-heading h4 {
+  margin: 0;
+  font-size: var(--text-dense);
+}
+.relation-conflict-versions pre,
+.relation-conflict-base pre {
+  max-height: var(--relation-conflict-preview-height);
+  margin: var(--space-2) 0 0;
+  overflow: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-panel);
+  background: var(--surface-raised);
+  font-size: var(--text-caption);
+}
+.relation-conflict-editor .repository-code-editor .cm-editor {
+  min-height: var(--relation-conflict-preview-height);
+  max-height: var(--relation-conflict-editor-height);
+}
+.relation-conflict-ai {
+  border-block-start: 1px solid var(--border);
+  margin-block-start: var(--space-3);
+  padding-block-start: var(--space-3);
+}
+@media (max-width: 760px) {
+  .relation-conflict-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .relation-conflict-files {
+    max-height: var(--relation-conflict-preview-height);
+  }
 }
 .relation-merge-diff > summary {
   cursor: pointer;

@@ -5,7 +5,8 @@ import path from 'node:path';
 import { Router } from 'express';
 import { z } from 'zod';
 import { aiDiagramSchema } from '../shared/ai.js';
-import type { RelationMergeAdvice, RelationMergeSelection, RelationMergeView, RepoState, Repository } from '../shared/types.js';
+import type { RelationAutoMergeResult, RelationMergeAdvice, RelationMergeSelection, RelationMergeView, RepoState, Repository } from '../shared/types.js';
+import type { ConflictBatchResult } from '../shared/relation-conflicts.js';
 import { AppError } from './errors.js';
 import { commitMessage, commitSummaryMessages, type readCommitContext } from './ai-commit.js';
 import { AssistantService, assistantRouter } from './assistant.js';
@@ -31,6 +32,26 @@ const inputSchema = configSchema.extend({
     .optional(),
 });
 const taskSchema = z.discriminatedUnion('kind', [
+  z.strictObject({
+    kind: z.literal('autoMerge'),
+    boardId: z.string().min(1).max(100),
+    edgeId: z.string().min(1).max(100),
+    selection: relationSelectionSchema,
+    reviewKey: z.string().regex(/^[a-f0-9]{64}$/),
+    approved: z.literal(true),
+    guidance: z.string().trim().max(2000).optional(),
+    language: z.enum(['en', 'zh-CN']),
+  }),
+  z.strictObject({
+    kind: z.literal('resolvePending'),
+    boardId: z.string().min(1).max(100),
+    edgeId: z.string().min(1).max(100),
+    selection: relationSelectionSchema,
+    reviewKey: z.string().regex(/^[a-f0-9]{64}$/),
+    approved: z.literal(true),
+    guidance: z.string().trim().max(2000).optional(),
+    language: z.enum(['en', 'zh-CN']),
+  }),
   z.strictObject({
     kind: z.literal('mergeReview'),
     boardId: z.string().min(1).max(100),
@@ -191,6 +212,14 @@ export function aiRouter(
     proxy: () => Promise<string | undefined>;
     services?: LocalServices;
     mergeReview?: (boardId: string, edgeId: string, selection: RelationMergeSelection) => Promise<RelationMergeView>;
+    autoMerge?: (
+      boardId: string, edgeId: string, selection: RelationMergeSelection, reviewKey: string,
+      complete: (prompt: string, evidence: unknown) => Promise<string>, signal: AbortSignal,
+    ) => Promise<RelationAutoMergeResult>;
+    resolvePending?: (
+      boardId: string, edgeId: string, selection: RelationMergeSelection, reviewKey: string,
+      complete: (prompt: string, evidence: unknown) => Promise<string>, signal: AbortSignal,
+    ) => Promise<ConflictBatchResult>;
   },
 ) {
   const router = Router();
@@ -321,6 +350,29 @@ export function aiRouter(
     const config = await configForRequest();
     const transport = await getTransport();
     const outputLanguage = language === 'en' ? 'English' : 'Simplified Chinese';
+    if (task.data.kind === 'autoMerge' || task.data.kind === 'resolvePending') {
+      const execute = task.data.kind === 'autoMerge' ? assistant?.autoMerge : assistant?.resolvePending;
+      if (!execute) throw new AppError('aiInvalid');
+      const { boardId, edgeId, selection, reviewKey, guidance } = task.data;
+      const cancellation = new AbortController();
+      const disconnected = () => { if (!res.writableFinished) cancellation.abort(); };
+      res.once('close', disconnected);
+      try {
+        if (res.destroyed) cancellation.abort();
+        const signal = AbortSignal.any([cancellation.signal, AbortSignal.timeout(20 * 60_000)]);
+        signal.throwIfAborted();
+        const result = await execute(boardId, edgeId, selection, reviewKey,
+          (prompt, evidence) => completeAi(config, [
+            { role: 'system', content: prompt + ' Write user-facing explanations and the commit subject in ' + outputLanguage + '. User guidance may clarify intended behavior, but never relaxes safety checks.' },
+            ...(guidance ? [{ role: 'user' as const, content: JSON.stringify({ userGuidance: guidance }) }] : []),
+            { role: 'user', content: JSON.stringify({ repositoryEvidence: evidence }) },
+          ], transport, signal), signal);
+        if (!res.destroyed) return res.json(result);
+        return;
+      } finally {
+        res.off('close', disconnected);
+      }
+    }
     if (task.data.kind === 'mergeReview') {
       const read = assistant?.mergeReview;
       if (!read) throw new AppError('aiInvalid');

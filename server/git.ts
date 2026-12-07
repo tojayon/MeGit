@@ -45,6 +45,7 @@ async function run(
   localOnly = false,
   alternateObjects?: string,
   isolatedIndex?: { index: string; objects: string },
+  isolatedConfig = false,
 ) {
   const proxyArgs = proxy
     ? [
@@ -68,7 +69,12 @@ async function run(
         timeout: remoteProbe ? 15_000 : network ? 120_000 : 20_000,
         maxBuffer: outputLimit ? outputLimit * 4 + 4096 : 8 * 1024 * 1024,
         env: {
-          ...(proxy ? proxyEnvironment(proxy.address) : process.env),
+          ...(isolatedConfig
+            ? Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^GIT_/i.test(name)))
+            : proxy ? proxyEnvironment(proxy.address) : process.env),
+          ...(isolatedConfig
+            ? { GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: path.join(repo, '.git', 'no-global-config'), GIT_ATTR_NOSYSTEM: '1' }
+            : {}),
           GIT_TERMINAL_PROMPT: '0',
           GCM_INTERACTIVE: 'never',
           GIT_OPTIONAL_LOCKS: '0',

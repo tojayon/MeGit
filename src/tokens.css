@@ -31,6 +31,10 @@
   --repository-panel-bar-height: calc(var(--control-compact) + var(--space-3));
   --repository-panel-bar-gutter: var(--space-3);
   --relation-merge-dialog-width: 860px;
+  --relation-conflict-dialog-width: 1200px;
+  --relation-conflict-nav-width: 220px;
+  --relation-conflict-preview-height: 160px;
+  --relation-conflict-editor-height: 260px;
   --local-service-console-width: 920px;
   --local-service-console-height: 520px;
   --local-service-preview-output-height: 140px;

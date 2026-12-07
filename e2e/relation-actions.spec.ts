@@ -1,21 +1,40 @@
 import { test, expect } from './test';
 import { fixture, commitFile, git } from '../tests/fixtures';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 
-test('审阅本地分叉并在冲突解决后显式提交合并', async ({ page, request }) => {
+test('在合并面板编辑冲突、暂存结果并显式提交合并', async ({ page, request }) => {
   test.setTimeout(90000);
   const { root, repo, cleanup } = await fixture();
+  const pendingAiCalls: string[] = [];
+  const provider = createServer(async (incoming, response) => {
+    let body = '';
+    for await (const chunk of incoming) body += chunk;
+    pendingAiCalls.push(body);
+    const responseContent = pendingAiCalls.length === 1
+      ? { status: 'resolved', value: 'target other\nsource other\n' }
+      : { status: 'approved' };
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(responseContent) } }] }));
+  });
+  provider.listen(0, '127.0.0.1');
+  await once(provider, 'listening');
   try {
     await commitFile(repo, 'shared.txt', 'base\n');
+    await commitFile(repo, 'other.txt', 'base other\n');
     const target = path.join(root, 'merge target');
     await git(root, 'clone', '--', repo, target);
     await git(target, 'remote', 'remove', 'origin');
     await git(target, 'config', 'user.name', 'MeGit Test');
     await git(target, 'config', 'user.email', 'test@example.invalid');
     await git(target, 'config', 'commit.gpgsign', 'false');
-    const sourceHead = await commitFile(repo, 'shared.txt', 'source version\n');
-    const targetHead = await commitFile(target, 'shared.txt', 'target version\n');
+    await commitFile(repo, 'shared.txt', 'source version\n');
+    const sourceHead = await commitFile(repo, 'other.txt', 'source other\n');
+    await commitFile(target, 'shared.txt', 'target version\n');
+    const targetHead = await commitFile(target, 'other.txt', 'target other\n');
     const { token } = await (await request.get('/api/session')).json();
     const headers = { 'X-MeGit-Token': token };
     const workspace = await (await request.get('/api/workspace', { headers })).json();
@@ -28,9 +47,15 @@ test('审阅本地分叉并在冲突解决后显式提交合并', async ({ page,
       edges: [{ id: 'merge', source: 'a', target: 'b', kind: 'integration', label: '', localMerge: true, localIntegration: true }],
     });
     expect((await request.put('/api/workspace', { headers, data: workspace })).ok()).toBe(true);
+    expect((await request.put('/api/ai/settings', { headers, data: {
+      endpoint: `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`,
+      model: 'conflict-fixture',
+    } })).ok()).toBe(true);
     const aiRequests: Array<{ kind: string; approved: boolean; reviewKey: string }> = [];
     await page.route('**/api/ai/assist', async (route) => {
-      aiRequests.push(route.request().postDataJSON());
+      const task = route.request().postDataJSON();
+      if (task.kind === 'resolvePending') return route.continue();
+      aiRequests.push(task);
       await route.fulfill({ json: { kind: 'mergeReview', text: '建议核对 shared.txt 的内容。', message: '合并两版文档' } });
     });
     await page.goto('/');
@@ -43,8 +68,8 @@ test('审阅本地分叉并在冲突解决后显式提交合并', async ({ page,
     await expect(fastForward).toBeVisible();
     expect((await shortcut.boundingBox())!.x).toBeLessThan((await fastForward.boundingBox())!.x);
     await shortcut.click();
-    await expect(dialog.getByRole('heading', { name: '来源独有 1' })).toBeVisible();
-    await expect(dialog.getByRole('heading', { name: '目标独有 1' })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: '来源独有 2' })).toBeVisible();
+    await expect(dialog.getByRole('heading', { name: '目标独有 2' })).toBeVisible();
     await dialog.getByText('查看来源改动', { exact: true }).click();
     await expect(dialog.locator('pre')).toContainText('+source version');
     const ai = dialog.getByRole('region', { name: 'AI 审阅' });
@@ -70,13 +95,28 @@ test('审阅本地分叉并在冲突解决后显式提交合并', async ({ page,
     await dialog.getByRole('button', { name: '关闭窗口', exact: true }).click();
     await expect(dialog).toBeHidden();
     expect(await git(target, 'rev-parse', 'MERGE_HEAD')).toBe(sourceHead);
-    await writeFile(path.join(target, 'shared.txt'), 'resolved\n');
-    await git(target, 'add', '--', 'shared.txt');
+    await commitFile(repo, 'later.txt', 'This commit was made after the merge was prepared.\n');
     await page.reload();
     await expect(shortcut).toBeAttached();
     await bridge.hover();
     await shortcut.click();
-    await expect(dialog.locator('pre')).toContainText('+resolved');
+    await dialog.getByRole('button', { name: 'shared.txt', exact: true }).click();
+    await expect(dialog.getByRole('region', { name: '目标版本', exact: true })).toContainText('target version');
+    await expect(dialog.getByRole('region', { name: '来源版本', exact: true })).toContainText('source version');
+    const saveResolution = dialog.getByRole('button', { name: '保存并暂存', exact: true });
+    await expect(saveResolution).toBeDisabled();
+    await dialog.getByRole('textbox', { name: '合并结果', exact: true }).fill('resolved\n');
+    await saveResolution.click();
+    await expect(dialog.locator('.relation-merge-patch')).toContainText('+resolved');
+    expect(await git(target, 'show', ':shared.txt')).toBe('resolved');
+    await dialog.getByRole('button', { name: 'AI 解决剩余冲突' }).click();
+    expect(pendingAiCalls).toHaveLength(0);
+    await dialog.getByRole('button', { name: '授权处理并暂存' }).click();
+    await expect(dialog.getByText('AI 已解决并暂存 1 个文件。')).toBeVisible();
+    expect(pendingAiCalls).toHaveLength(2);
+    expect(pendingAiCalls.every((body) => body.includes('other.txt') && !body.includes('source version'))).toBe(true);
+    expect(await git(target, 'show', ':other.txt')).toBe('target other\nsource other');
+    expect(await git(target, 'rev-parse', 'HEAD')).toBe(targetHead);
     const message = dialog.getByLabel('合并提交消息');
     await message.fill('手写草稿');
     await generate.click();
@@ -94,6 +134,82 @@ test('审阅本地分叉并在冲突解决后显式提交合并', async ({ page,
     expect(await git(target, 'show', 'HEAD:shared.txt')).toBe('resolved');
     expect(await git(target, 'remote')).toBe('');
   } finally {
+    provider.close();
+    await once(provider, 'close');
+    await cleanup();
+  }
+});
+
+test('AI 合并一次授权，遇到歧义可补充要求并完成本地提交', async ({ page, request }) => {
+  test.setTimeout(90000);
+  const { root, repo, cleanup } = await fixture();
+  const calls: string[] = [];
+  const provider = createServer(async (incoming, response) => {
+    let body = '';
+    for await (const chunk of incoming) body += chunk;
+    calls.push(body);
+    const output = calls.length === 1
+      ? { status: 'paused', detail: '需要确认是否保留双方说明。' }
+      : calls.length === 2
+        ? { status: 'resolved', files: [{ path: 'shared.txt', content: 'target\nsource\n' }] }
+        : { status: 'approved', summary: '保留双方说明。', message: '合并双方说明' };
+    response.setHeader('Content-Type', 'application/json');
+    response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(output) } }] }));
+  });
+  provider.listen(0, '127.0.0.1');
+  await once(provider, 'listening');
+  try {
+    await commitFile(repo, 'shared.txt', 'base\n');
+    const target = path.join(root, 'auto merge target');
+    await git(root, 'clone', '--', repo, target);
+    await git(target, 'remote', 'remove', 'origin');
+    await git(target, 'config', 'user.name', 'MeGit Test');
+    await git(target, 'config', 'user.email', 'test@example.invalid');
+    const sourceHead = await commitFile(repo, 'shared.txt', 'source\n');
+    const targetHead = await commitFile(target, 'shared.txt', 'target\n');
+    const { token } = await (await request.get('/api/session')).json();
+    const headers = { 'X-MeGit-Token': token };
+    const workspace = await (await request.get('/api/workspace', { headers })).json();
+    workspace.repositories = [
+      { id: 'auto-source', name: 'A', path: repo },
+      { id: 'auto-target', name: 'B', path: target },
+    ];
+    Object.assign(workspace.boards[0], {
+      nodes: [
+        { id: 'a', repoId: 'auto-source', ref: 'refs/heads/main', position: { x: 0, y: 0 } },
+        { id: 'b', repoId: 'auto-target', ref: 'refs/heads/main', position: { x: 620, y: 0 } },
+      ],
+      edges: [{ id: 'auto', source: 'a', target: 'b', kind: 'integration', label: '', localMerge: true }],
+    });
+    expect((await request.put('/api/workspace', { headers, data: workspace })).ok()).toBe(true);
+    expect((await request.put('/api/ai/settings', { headers, data: {
+      endpoint: `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`,
+      model: 'merge-fixture',
+    } })).ok()).toBe(true);
+    await page.goto('/');
+    await page.getByRole('button', { name: '审阅并合并: A · main → B · main', exact: true }).press('Enter');
+    const dialog = page.getByRole('dialog', { name: '审阅并合并', exact: true });
+    const auto = dialog.getByRole('region', { name: 'AI 自动合并' });
+    await auto.getByRole('button', { name: '交给 AI 合并' }).click();
+    await expect(auto.getByText(/将发送给你配置的 AI 服务/)).toBeVisible();
+    expect(calls).toHaveLength(0);
+    await auto.getByRole('button', { name: '授权并开始' }).click();
+    await expect(auto.getByRole('alert')).toContainText('需要确认是否保留双方说明');
+    expect(await git(target, 'rev-parse', 'HEAD')).toBe(targetHead);
+    expect(await git(target, 'status', '--porcelain')).toBe('');
+    await auto.getByRole('textbox', { name: '告诉 AI 应保留的行为' }).fill('保留双方说明');
+    await auto.getByRole('button', { name: '重新交给 AI' }).click();
+    await auto.getByRole('button', { name: '授权并开始' }).click();
+    await expect(dialog.getByText('已完成本地合并，未推送。', { exact: true })).toBeVisible();
+    await dialog.screenshot({ path: test.info().outputPath('auto-merge-complete.png') });
+    expect(calls).toHaveLength(3);
+    expect(calls[1]).toContain('保留双方说明');
+    expect(await git(target, 'show', '-s', '--format=%P', 'HEAD')).toBe(`${targetHead} ${sourceHead}`);
+    expect(await git(target, 'show', 'HEAD:shared.txt')).toBe('target\nsource');
+    expect(await git(target, 'remote')).toBe('');
+  } finally {
+    provider.close();
+    await once(provider, 'close');
     await cleanup();
   }
 });
@@ -120,6 +236,15 @@ test('明亮英文窄屏的合并规范示例不请求真实 AI', async ({ page 
   await dialog.getByRole('button', { name: 'Confirm and send' }).click();
   await expect(dialog.getByRole('status')).toContainText('does not contact an AI service');
   await expect(dialog.getByText('Merge release notes update')).toBeVisible();
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'Prepare merge', exact: true }).click();
+  await dialog.getByRole('button', { name: 'notes.md' }).click();
+  const result = dialog.getByRole('textbox', { name: 'Merge result' });
+  await expect(result).toContainText('<<<<<<< HEAD');
+  await dialog.getByRole('button', { name: 'Use source file', exact: true }).click();
+  await expect(result).toContainText('Shared release notes');
+  await dialog.getByRole('button', { name: 'Save and stage', exact: true }).click();
+  await expect(dialog.locator('.relation-merge-patch')).toContainText('Shared release notes');
   expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   expect(providerRequests).toBe(0);
   await page.keyboard.press('Escape');

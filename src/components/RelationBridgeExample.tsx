@@ -9,6 +9,9 @@ import { Field } from './Field';
 import { RelationActionConfirmation } from './RelationActionDialog';
 import { RelationMergeHeader, RelationMergePreview } from './RelationMergeDialog';
 import { RelationMergeAi } from './RelationMergeAi';
+import { RelationAutoMerge } from './RelationAutoMerge';
+import { RelationConflictWorkspace } from './RelationConflictWorkspace';
+import type { PendingMerge } from '../../shared/relation-conflicts';
 import { Dialog } from './Dialogs';
 import { Button } from './Button';
 import type { RelationShortcut } from '../lib/relation-actions';
@@ -26,6 +29,16 @@ function ExampleRepository({ data }: { data: { name: string } }) {
 }
 const nodeTypes = { repository: ExampleRepository };
 const edgeTypes = { relation: RepositoryRelationEdge };
+const exampleConflict = {
+  path: 'notes.md', revision: 'example', target: '# Notes\nService release notes\n',
+  source: '# Notes\nShared release notes\n', base: '# Notes\n',
+  value: '# Notes\n<<<<<<< HEAD\nService release notes\n=======\nShared release notes\n>>>>>>> source\n',
+};
+const examplePending: PendingMerge = {
+  phase: 'pending', session: 'example', reviewKey: 'example', index: 'example',
+  sourceRef: 'refs/heads/main', sourceHead: 'bf26584',
+  conflicts: [exampleConflict.path], ready: false, diff: { text: '', truncated: false },
+};
 
 export function RelationBridgeExample() {
   const { t } = useTranslation();
@@ -36,6 +49,7 @@ export function RelationBridgeExample() {
   const [sync, setSync] = useState('none');
   const upstream = sync === 'upstream' || sync === 'pendingPull' || sync === 'pendingPush';
   const [shortcut, setShortcut] = useState<RelationShortcut | null>(null);
+  const [mergeExample, setMergeExample] = useState<PendingMerge>();
   const container = useRef<HTMLDivElement>(null);
   const [narrow, setNarrow] = useState(false);
   useEffect(() => {
@@ -161,12 +175,22 @@ export function RelationBridgeExample() {
         />
       </div>
       {shortcut && (shortcut.type === 'merge' ? (
-        <Dialog title={t('relation.sync.merge')} className="relation-merge-dialog" onClose={() => setShortcut(null)} wide>
+        <Dialog title={t('relation.sync.merge')} className={`relation-merge-dialog${mergeExample?.conflicts.length ? ' relation-conflict-dialog' : ''}`}
+          onClose={() => { setShortcut(null); setMergeExample(undefined); }} wide>
           <div className="dialog-body relation-merge-body">
             <RelationMergeHeader
               source={{ name: 'MeWiki', ref: 'refs/heads/main', head: 'bf26584' }}
               target={{ name: 'MeWiki-Server', ref: 'refs/heads/main', head: '132340a' }}
             />
+            {mergeExample ? <>
+              <RelationConflictWorkspace pending={mergeExample} onChange={setMergeExample}
+                read={async () => exampleConflict}
+                save={async ({ value }) => ({ ...examplePending, conflicts: [], ready: true, diff: { text: value, truncated: false } })} />
+              {mergeExample.ready && <pre className="relation-merge-patch">{mergeExample.diff.text}</pre>}
+            </> : <>
+            <RelationAutoMerge example run={async () => ({
+              phase: 'paused', reason: 'model', paths: ['notes.md'], detail: t('relation.merge.ai.example'),
+            })} />
             <RelationMergePreview result={{
               phase: 'review', sourceTotal: 1, targetTotal: 1,
               sourceCommits: [{ hash: 'bf26584e5d120bbcab9592ec10695a4822991180', subject: 'Update shared notes' }],
@@ -174,9 +198,11 @@ export function RelationBridgeExample() {
               diff: { text: '--- a/notes.md\n+++ b/notes.md\n@@ -1 +1,2 @@\n # Notes\n+Shared release notes', truncated: false },
             }} />
             <RelationMergeAi example review={async () => ({ text: t('relation.merge.ai.example'), message: t('relation.merge.ai.exampleMessage') })} />
+            </>}
           </div>
           <footer className="dialog-footer">
-            <Button data-dialog-initial-focus="true" onClick={() => setShortcut(null)}>{t('relation.merge.close')}</Button>
+            <Button data-dialog-initial-focus="true" onClick={() => { setShortcut(null); setMergeExample(undefined); }}>{t('relation.merge.close')}</Button>
+            {!mergeExample && <Button variant="primary" onClick={() => setMergeExample(examplePending)}>{t('relation.merge.prepare')}</Button>}
           </footer>
         </Dialog>
       ) : (

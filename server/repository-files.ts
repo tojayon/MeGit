@@ -41,6 +41,8 @@ const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(va
 const fileError = () => new AppError('repositoryEditPath');
 const changedError = () => new AppError('repositoryEditChanged', 409);
 
+export { readFile as readRepositoryText, unsafeText, writeTemporary as stageTextWrite };
+
 function stat(filename: string) {
   try {
     return lstatSync(filename, { bigint: true });
