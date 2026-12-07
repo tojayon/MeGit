@@ -116,7 +116,12 @@ describe.skipIf(process.platform !== 'win32')('本地服务', () => {
     );
   }, 15000);
 
-  it('保留旧配置的授权，并在提交和切换分支后继续启停未变更的入口', async () => {
+  it('保留旧配置的授权，并在提交和切换分支后继续启停未变更的入口', { timeout: 120000 }, async () => {
+    // PowerShell startup can take several seconds on a loaded Windows CI runner.
+    // The supervisor allows 30 seconds for the service to begin listening.
+    const startupTimeout = 40000;
+    const expectRunning = () =>
+      expect.poll(async () => (await call()).data.status, { timeout: startupTimeout }).toBe('running');
     const { call, repo, root } = await setup();
     const entry = 'start.ps1';
     const source = 'Start-Sleep -Seconds 120\n';
@@ -152,15 +157,15 @@ describe.skipIf(process.platform !== 'win32')('本地服务', () => {
     expect(JSON.parse(await readFile(filename, 'utf8'))).toEqual(legacy);
     await git(repo, 'switch', 'main');
     expect((await action('start')).status).toBe(200);
-    await expect.poll(async () => (await call()).data.status).toBe('running');
+    await expectRunning();
     expect((await action('stop')).data.status).toBe('stopped');
     await commitFile(repo, 'notes.txt');
     await git(repo, 'switch', '-c', 'another-branch');
     expect((await action('start')).status).toBe(200);
-    await expect.poll(async () => (await call()).data.status).toBe('running');
+    await expectRunning();
     await git(repo, 'switch', 'main');
     expect((await action('restart')).status).toBe(200);
-    await expect.poll(async () => (await call()).data.status).toBe('running');
+    await expectRunning();
     await writeFile(path.join(repo, entry), source + '# Changed entry\n');
     expect((await action('restart')).data.code).toBe('localServiceReview');
     expect((await call()).data.status).toBe('running');
