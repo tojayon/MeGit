@@ -97,7 +97,6 @@ export function RepositoryCardExample() {
                 status: 'stopped',
                 exitCode: built ? 0 : undefined,
               }}
-              onStart={async () => setBuilt(true)}
               onOpen={() => setShowBuild(true)}
             />
           </>
@@ -107,7 +106,13 @@ export function RepositoryCardExample() {
         onAction={runAction}
       />
       {showBuild && (
-        <LocalServiceExample name={repo.name} mode="build" onClose={() => setShowBuild(false)} />
+        <LocalServiceExample
+          name={repo.name}
+          mode="build"
+          built={built}
+          onBuild={() => setBuilt(true)}
+          onClose={() => setShowBuild(false)}
+        />
       )}
       {showWorktree && (
         <Dialog

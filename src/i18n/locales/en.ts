@@ -63,6 +63,7 @@ const en = {
   },
   localBuild: {
     title: 'Local build',
+    open: 'Open local build',
     start: 'Start build',
     stop: 'Cancel build',
     configure: 'Configure build',

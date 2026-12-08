@@ -62,6 +62,7 @@ export default {
   },
   localBuild: {
     title: '本地构建',
+    open: '打开本地构建',
     start: '开始构建',
     stop: '取消构建',
     configure: '配置构建',

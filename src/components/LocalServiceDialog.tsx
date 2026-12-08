@@ -175,10 +175,14 @@ export function LocalServiceExample({
   name = 'MeGit',
   onClose,
   mode = 'service',
+  built = false,
+  onBuild,
 }: {
   name?: string;
   onClose?: () => void;
   mode?: LocalTaskKind;
+  built?: boolean;
+  onBuild?: () => void;
 }) {
   const { t } = useTranslation();
   const buildSample: LocalServiceState = {
@@ -187,10 +191,11 @@ export function LocalServiceExample({
       kind: 'npm', entry: 'build', directory: '.', port: null, outputDirectory: 'dist', revision: 'preview',
     },
     status: 'stopped',
-    exitCode: 0,
-    log: '> npm run build\n\n  dist/',
+    exitCode: built ? 0 : undefined,
+    log: built ? '> npm run build\n\n  dist/' : '',
   };
-  const [state, setState] = useState(mode === 'build' ? buildSample : sample);
+  const [serviceState, setServiceState] = useState(sample);
+  const state = mode === 'build' ? buildSample : serviceState;
   const title = t(mode === 'build' ? 'localBuild.title' : 'localService.title');
   const running = state.status === 'running';
   const controls = (
@@ -201,15 +206,15 @@ export function LocalServiceExample({
           <LocalServiceOpen />
           <LocalServiceButton
             action="stop"
-            onClick={() => setState({ ...sample, status: 'stopped' })}
+            onClick={() => setServiceState({ ...sample, status: 'stopped' })}
           />
-          <LocalServiceButton action="restart" onClick={() => setState(sample)} />
+          <LocalServiceButton action="restart" onClick={() => setServiceState(sample)} />
         </>
       ) : (
         <LocalServiceButton
           action="start"
           mode={mode}
-          onClick={() => setState(mode === 'build' ? buildSample : sample)}
+          onClick={() => (mode === 'build' ? onBuild?.() : setServiceState(sample))}
         />
       )}
     </footer>

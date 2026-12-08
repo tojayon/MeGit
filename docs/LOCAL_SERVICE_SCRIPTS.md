@@ -8,7 +8,7 @@ Open **Repository details → Local build → Configure build** and choose a scr
 
 Optionally set **Output directory** relative to the working directory (for example, `dist`, `release`, or `.`). The folder may be created during a build. In **Local build**, select **Open output folder** at any build status to open it in Windows File Explorer. The directory must exist within that working directory and belong to the same worktree.
 
-Run the build tool in the foreground, wait for it to finish, and propagate its exit code. Exit `0` indicates success. Print diagnostics and the artifact location, and keep watch, server, publish and deploy commands separate. The HEAD card shows a hammer to the right of the service control when both are configured. Click it to start, then open the log to cancel or run another build.
+Run the build tool in the foreground, wait for it to finish, and propagate its exit code. Exit `0` indicates success. Print diagnostics and the artifact location, and keep watch, server, publish and deploy commands separate. The HEAD card shows a build button to the right of the service control when both are configured. Click it to open **Local build**, where you can start or cancel a build, view the log, or open a configured output folder.
 
 With repository write access enabled, ask the AI assistant to read the project's build instructions and generate a one-shot PowerShell entry for MeGit. Review its file preview and optionally save the build configuration before starting manually.
 

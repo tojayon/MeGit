@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createServer, type AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { Locator } from '@playwright/test';
@@ -53,7 +53,7 @@ test('圆形服务按钮半嵌在卡片上沿，悬停和启停不移动按钮',
     });
   const stopped = await getGeometry();
   expect(stopped.centerOffset).toBeCloseTo(0, 0);
-  const build = card.getByRole('button', { name: '开始构建', exact: true });
+  const build = card.getByRole('button', { name: '打开本地构建', exact: true });
   const buildBox = (await build.boundingBox())!;
   const startBox = (await start.boundingBox())!;
   expect(startBox.x + startBox.width).toBeLessThan(buildBox.x);
@@ -105,7 +105,7 @@ test('圆形服务按钮半嵌在卡片上沿，悬停和启停不移动按钮',
   await expect(start).toBeEnabled();
 });
 
-test('从仓库详情配置一次性构建，HEAD 卡片可启动并查看结果', async ({ page, request }) => {
+test('HEAD 卡片打开本地构建面板，由用户选择构建或打开产物目录', async ({ page, request }) => {
   test.skip(process.platform !== 'win32');
   const example = await fixture();
   const { token } = await (await request.get('/api/session')).json();
@@ -139,12 +139,14 @@ test('从仓库详情配置一次性构建，HEAD 卡片可启动并查看结果
     await expect(openOutput).toBeEnabled();
     await openOutput.click();
     await expect(dialog.getByRole('alert')).toContainText('产物目录不存在');
+    await mkdir(path.join(example.repo, 'dist'));
     await page.keyboard.press('Escape');
     await expect(page.locator('[data-id="build-branch"] .local-build-card-tray')).toHaveCount(0);
-    await card.getByRole('button', { name: '开始构建', exact: true }).click();
-    await card.getByRole('button', { name: '构建成功，查看日志' }).click({ timeout: 35000 });
-    await expect(dialog.getByLabel('构建日志')).toContainText('Edge build output');
-    await expect(openOutput).toBeEnabled();
+    const buildShortcut = card.locator('.local-build-card-tray').getByRole('button');
+    await buildShortcut.click();
+    await expect(dialog.getByRole('status')).toHaveText('待构建');
+    const start = dialog.getByRole('button', { name: '开始构建', exact: true });
+    await expect(start).toBeEnabled();
     await page.route('**/local-build/open-output', async (route) => {
       expect(route.request().method()).toBe('POST');
       expect(route.request().postDataJSON()).toEqual({ revision: expect.any(String) });
@@ -153,7 +155,15 @@ test('从仓库详情配置一次性构建，HEAD 卡片可启动并查看结果
     const opened = page.waitForResponse('**/local-build/open-output');
     await openOutput.click();
     expect((await opened).ok()).toBe(true);
-    await expect(dialog.getByRole('button', { name: '开始构建' })).toBeEnabled();
+    await expect(dialog.getByRole('status')).toHaveText('待构建');
+    await start.click();
+    await expect(dialog.getByRole('status')).toHaveText('构建成功', { timeout: 35000 });
+    await expect(dialog.getByLabel('构建日志')).toContainText('Edge build output');
+    await page.keyboard.press('Escape');
+    const completed = card.getByRole('button', { name: '构建成功，查看日志' });
+    await expect(completed).toBeFocused();
+    await completed.press('Enter');
+    await expect(openOutput).toBeEnabled();
   } finally {
     await example.cleanup();
   }
@@ -473,13 +483,14 @@ test('本地服务规范示例适配明亮英文窄屏', async ({ page }) => {
   await expect(cardStart).toBeFocused();
   await expect(uptime).toHaveCount(0);
   await expect.poll(measure).toEqual(stoppedSize);
-  const build = card.getByRole('button', { name: 'Start build', exact: true });
+  const build = card.getByRole('button', { name: 'Open local build', exact: true });
   expect((await build.boundingBox())!.x).toBeGreaterThan(startBox.x + startBox.width);
   await build.press('Enter');
-  await card.getByRole('button', { name: 'Build succeeded, view log', exact: true }).press('Enter');
   const buildDialog = page.getByRole('dialog', { name: 'Local build', exact: true });
-  await expect(buildDialog.getByLabel('Build log')).toContainText('dist/');
+  await expect(buildDialog.getByRole('status')).toHaveText('Ready to build');
   await expect(buildDialog.getByRole('button', { name: 'Open output folder' })).toBeVisible();
+  await buildDialog.getByRole('button', { name: 'Start build', exact: true }).press('Enter');
+  await expect(buildDialog.getByLabel('Build log')).toContainText('dist/');
   await expect.poll(() => buildDialog.evaluate((node) => node.scrollWidth - node.clientWidth)).toBe(0);
   await page.keyboard.press('Escape');
   const example = page.getByRole('region', { name: 'Local service', exact: true });

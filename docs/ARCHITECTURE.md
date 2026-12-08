@@ -20,7 +20,7 @@ Windows 后端用固定的 PowerShell 监督程序将前台进程和后代纳入
 
 ## 本地构建
 
-构建使用独立的 `local-builds/` 配置目录、仓库锁和 Windows Job Object，与服务启停互不影响。`GET /api/local-builds?boardId=…` 返回当前白板已配置的 HEAD 卡片摘要；完整状态、输出和配置使用仓库的 `/local-build` 接口。构建在受管进程组退出后读取入口进程的退出码。取消和 MeGit 退出会结束该进程组。日志与最后结果保存在本次 MeGit 运行的内存中。
+构建使用独立的 `local-builds/` 配置目录、仓库锁和 Windows Job Object，与服务启停互不影响。`GET /api/local-builds?boardId=…` 返回当前白板已配置的 HEAD 卡片摘要。卡片按钮打开本地构建控制台，由控制台发起构建操作；完整状态、输出和配置使用仓库的 `/local-build` 接口。构建在受管进程组退出后读取入口进程的退出码。取消和 MeGit 退出会结束该进程组。日志与最后结果保存在本次 MeGit 运行的内存中。
 
 AI 项目交付可用 `build` 指定写入计划中的 PowerShell 文件，沿用仓库授权、文件预览、入口指纹核验和显式保存流程。用户保存配置后手动发起构建。
 

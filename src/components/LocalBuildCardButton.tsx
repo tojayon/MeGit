@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { Check, Hammer, LoaderCircle, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { LocalServiceCardState } from '../../shared/local-service';
@@ -7,46 +6,28 @@ import { IconButton } from './IconButton';
 
 export function LocalBuildCardButton({
   build,
-  pending,
   readProblem,
-  onStart,
   onOpen,
 }: {
   build: LocalServiceCardState;
-  pending?: boolean;
   readProblem?: unknown;
-  onStart: (revision: string) => Promise<void>;
   onOpen: () => void;
 }) {
   const { t } = useTranslation();
-  const [issue, setIssue] = useState<{ revision: string; error: unknown }>();
   const { revision, status, exitCode } = build;
   const active = status === 'starting' || status === 'running' || status === 'stopping';
   const failed = status === 'failed';
   const succeeded = exitCode === 0;
-  const error = readProblem ?? (issue?.revision === revision ? issue?.error : null) ?? build.error;
+  const error = readProblem ?? build.error;
   const label = t(
-    active || pending
+    active
       ? 'localBuild.progressLog'
       : failed
         ? 'localBuild.failedLog'
         : succeeded
           ? 'localBuild.successLog'
-          : 'localBuild.start',
+          : 'localBuild.open',
   );
-  async function click() {
-    if (!revision || pending || readProblem) return;
-    if (active || failed || succeeded) {
-      onOpen();
-      return;
-    }
-    setIssue(undefined);
-    try {
-      await onStart(revision);
-    } catch (error) {
-      setIssue({ revision, error });
-    }
-  }
   return (
     <>
       {revision && (
@@ -63,10 +44,10 @@ export function LocalBuildCardButton({
               size="small"
               label={label}
               placement="right"
-              disabled={pending || !!readProblem}
-              onClick={() => void click()}
+              aria-haspopup="dialog"
+              onClick={onOpen}
             >
-              {active || pending ? (
+              {active ? (
                 <LoaderCircle className="spin" size={15} />
               ) : failed ? (
                 <X size={15} />
