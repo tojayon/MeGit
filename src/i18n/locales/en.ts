@@ -41,7 +41,8 @@ const en = {
     value: 'Field value',
     preview: 'Preview changes',
     diffNamed: 'Changes to {{path}}',
-    saveScope: 'Saves to the current working tree only. Nothing is staged, committed, tagged, or pushed.',
+    saveScope:
+      'Saves to the current working tree only. Nothing is staged, committed, tagged, or pushed.',
     saved: 'Saved to the working tree. Nothing was staged.',
     back: 'Continue editing',
     reload: 'Read again',
@@ -54,12 +55,46 @@ const en = {
     label: 'Display name',
     version: 'Version',
     pointer: 'JSON field location',
-    pointerHint: 'For example, /version or /release/version. Use ~1 for / and ~0 for ~ within keys.',
+    pointerHint:
+      'For example, /version or /release/version. Use ~1 for / and ~0 for ~ within keys.',
     unpin: 'Remove shortcut',
     empty: 'Empty',
     shortcutValue: '{{label}}: {{value}}',
     editShortcut: 'Edit {{name}}',
     unavailable: 'Field unavailable',
+  },
+  developmentResources: {
+    mine: 'My resources',
+    storage: 'Storage',
+    back: 'Back to workflow',
+    title: 'Development resources',
+    name: 'Resource name',
+    endpoint: 'S3 endpoint',
+    region: 'Region',
+    bucket: 'Bucket name',
+    prefix: 'Object prefix',
+    pathStyle: 'Use path-style addressing',
+    accessKeyId: 'Access key ID',
+    secretAccessKey: 'Secret access key',
+    keepCredentials: 'Leave blank to keep the saved credentials',
+    confirmShared: 'Apply to the repositories listed above',
+    purpose: 'Purpose',
+    variablePrefix: 'S3 environment variable prefix',
+    bucketResource: 'Bucket resource',
+    chooseResource: 'Choose a bucket',
+    bindings: 'Repository bindings',
+    noBindings: 'This repository has no development resource bindings.',
+    editBinding: 'Edit {{name}} binding',
+    removeBinding: 'Remove {{name}} binding',
+    addBinding: 'Add binding',
+    bucketResources: 'Buckets',
+    test: 'Test {{name}} connection',
+    editResource: 'Edit {{name}}',
+    removeResource: 'Delete {{name}}',
+    addResource: 'Add bucket',
+    checkPassed: 'Connection check passed',
+    checkFailed: 'Connection check failed. Check the endpoint, credentials, and list permission.',
+    windowsOnly: 'Saving credentials requires Windows.',
   },
   localBuild: {
     title: 'Local build',
@@ -68,9 +103,11 @@ const en = {
     stop: 'Cancel build',
     configure: 'Configure build',
     outputDirectory: 'Output directory (optional)',
-    outputDirectoryHint: 'Relative to the working directory, such as dist or release. You can open the folder once it exists.',
+    outputDirectoryHint:
+      'Relative to the working directory, such as dist or release. You can open the folder once it exists.',
     openOutput: 'Open output folder',
-    outputUnconfigured: 'Set the output directory in the build configuration for quick access to the existing folder.',
+    outputUnconfigured:
+      'Set the output directory in the build configuration for quick access to the existing folder.',
     unconfigured: 'Choose an npm or PowerShell build script from this project.',
     trust: 'I have reviewed the build script and its dependencies and authorize manual runs.',
     log: 'Build log',
@@ -95,7 +132,8 @@ const en = {
     activeTitle: 'Active local services',
     activeNamed: 'Local service: {{name}}',
     loading: 'Loading local service…',
-    unconfigured: 'Not configured. Use an existing npm or PowerShell start script from this project.',
+    unconfigured:
+      'Not configured. Use an existing npm or PowerShell start script from this project.',
     configure: 'Configure',
     kind: 'Launch method',
     npm: 'npm script',
@@ -107,7 +145,8 @@ const en = {
     port: 'TCP port (optional)',
     listenPort: 'Port {{port}}',
     portOwner: 'Process using the port: {{pid}}',
-    trust: 'I have reviewed and trust this entry point and the code it invokes. It runs with my local permissions. Saving does not start the service.',
+    trust:
+      'I have reviewed and trust this entry point and the code it invokes. It runs with my local permissions. Saving does not start the service.',
     save: 'Save configuration',
     start: 'Start',
     cardStart: 'Start service',
@@ -416,18 +455,22 @@ const en = {
     defaultDetails: 'Read repositories; read and edit workflows.',
     writeScope: 'Repository read/write',
     writeScopeFor: 'Repository read/write: {{name}}',
-    writeDetails: 'Read and write one repository; read and edit workflows. Saving changes still requires your confirmation.',
+    writeDetails:
+      'Read and write one repository; read and edit workflows. Saving changes still requires your confirmation.',
     writeBrief: 'Read and write {{name}}. Shares selected content; saving requires approval.',
     noReference: 'Reference a repository in the chat first.',
     oneReference: 'Read/write access requires exactly one referenced repository.',
     learnMore: 'Learn more',
     detailsTitle: 'About AI capabilities',
-    referenceDetails: 'Read/write access applies only to the single repository referenced in the chat. It does not carry over when you change repository references, reload, or start a new chat.',
-    reviewDetails: 'Granting access does not run scripts or start services. Review file changes before saving; configuring a startup entry requires separate trust confirmation.',
+    referenceDetails:
+      'Read/write access applies only to the single repository referenced in the chat. It does not carry over when you change repository references, reload, or start a new chat.',
+    reviewDetails:
+      'Granting access does not run scripts or start services. Review file changes before saving; configuring a startup entry requires separate trust confirmation.',
     revoked: 'Repository write access is no longer available. This proposal cannot be applied.',
     repository: 'Target repository',
     recipient: 'Send to {{endpoint}} ({{model}})',
-    disclosure: 'This permission applies only to this conversation. When you send a message, eligible paths and requested file contents may be sent to the AI service above. Make sure this information is safe to share.',
+    disclosure:
+      'This permission applies only to this conversation. When you send a message, eligible paths and requested file contents may be sent to the AI service above. Make sure this information is safe to share.',
     review: 'Review project changes',
     plannedDirectories: 'Directories to create',
     createdDirectories: 'Created directories',
@@ -440,7 +483,8 @@ const en = {
     service: 'Local startup configuration',
     portNone: 'No port check',
     configReplaces: 'Saving the configuration replaces this repository’s current startup settings.',
-    trust: 'I have reviewed and trust the startup entry and the code it calls. Saving does not start the service.',
+    trust:
+      'I have reviewed and trust the startup entry and the code it calls. Saving does not start the service.',
     filesOnly: 'Save files only',
     saveConfig: 'Save files and configuration',
     applying: 'Saving project changes…',
@@ -502,12 +546,14 @@ const en = {
     connection: 'Connection',
     permissions: 'Permissions',
     loading: 'Loading settings…',
-    projectDeliveryHelp: 'Allows you to grant read/write access to one referenced repository in a chat. File changes still require your approval.',
+    projectDeliveryHelp:
+      'Allows you to grant read/write access to one referenced repository in a chat. File changes still require your approval.',
     interface: 'Interface',
     systemTitleBar: 'Show system title bar',
     systemTitleBarHelp: 'Turn this off to use MeGit’s own window controls.',
     closeToTray: 'Hide to the system tray on close',
-    closeToTrayHelp: 'MeGit keeps running. Click the tray icon to restore the window, or right-click to quit MeGit.',
+    closeToTrayHelp:
+      'MeGit keeps running. Click the tray icon to restore the window, or right-click to quit MeGit.',
     windowControls: 'Window controls',
     windowMinimize: 'Minimize window',
     windowMaximize: 'Maximize or restore window',
@@ -869,13 +915,17 @@ const en = {
       push: 'Push',
       integrate: 'Integrate into target',
       merge: 'Review and merge',
-      mergeHelp: 'Review commits unique to each branch before deciding whether to prepare a merge in the target.',
+      mergeHelp:
+        'Review commits unique to each branch before deciding whether to prepare a merge in the target.',
       direction: '{{from}} → {{to}}',
-      pullHelp: 'Fetch the latest upstream commits and update the checked-out local branch only if it can fast-forward.',
+      pullHelp:
+        'Fetch the latest upstream commits and update the checked-out local branch only if it can fast-forward.',
       pullCurrent: 'No commits to pull as of the last fetch.',
       pushCurrent: 'No local commits to push.',
-      pushHelp: 'Send committed changes to the matching upstream branch. If the remote has changed since the last fetch, fetch and review it first.',
-      integrateHelp: 'Read the confirmed source commit from the other local repository and fast-forward the checked-out target branch. Remote settings and the source are not changed.',
+      pushHelp:
+        'Send committed changes to the matching upstream branch. If the remote has changed since the last fetch, fetch and review it first.',
+      integrateHelp:
+        'Read the confirmed source commit from the other local repository and fast-forward the checked-out target branch. Remote settings and the source are not changed.',
       integrated: '{{target}}: Fast-forward integration completed',
     },
     merge: {
@@ -889,21 +939,28 @@ const en = {
         start: 'Let AI merge',
         retry: 'Retry AI merge',
         confirm: 'Authorize and start',
-        consent: 'Conflict sections, relevant diffs, and committed file contents requested by AI are sent to your configured AI service. After validation, MeGit creates a local merge commit on the target branch. It does not push or run project code or tests.',
+        consent:
+          'Conflict sections, relevant diffs, and committed file contents requested by AI are sent to your configured AI service. After validation, MeGit creates a local merge commit on the target branch. It does not push or run project code or tests.',
         exampleConsent: 'This example does not send data or change a repository.',
-        working: 'Analyzing, resolving, and reviewing conflicts in batches in isolation. Large merges may take several minutes…',
+        working:
+          'Analyzing, resolving, and reviewing conflicts in batches in isolation. Large merges may take several minutes…',
         stop: 'Stop AI processing',
-        cancelled: 'Stop requested. Refresh the result to check whether the target commit was already completed.',
+        cancelled:
+          'Stop requested. Refresh the result to check whether the target commit was already completed.',
         paused: 'AI merge paused. The target branch was not changed.',
         guidance: 'Tell AI which behavior to preserve',
         committed: 'Local merge complete. Nothing was pushed.',
-        checked: 'Checked text conflicts, the final diff, and target branch state. Project tests were not run.',
+        checked:
+          'Checked text conflicts, the final diff, and target branch state. Project tests were not run.',
         gitOnly_one: '{{count}} source-only file was merged and verified by Git.',
         gitOnly_other: '{{count}} source-only files were merged and verified by Git.',
-        partialReview: 'These large files were reviewed by conflict section or merged by Git, without full-file AI review:',
+        partialReview:
+          'These large files were reviewed by conflict section or merged by Git, without full-file AI review:',
         reasons: {
-          unsupported: 'Some changes are unsupported or exceed the review limits. Use a manual merge.',
-          policy: 'Git settings, hooks, or file attributes need manual handling. Use a manual merge.',
+          unsupported:
+            'Some changes are unsupported or exceed the review limits. Use a manual merge.',
+          policy:
+            'Git settings, hooks, or file attributes need manual handling. Use a manual merge.',
           checks: 'The result did not pass Git’s diff checks. Review it manually.',
           model: 'Review the question below. Add guidance and retry, or merge manually.',
           output: 'AI did not return a verifiable resolution. Retry or merge manually.',
@@ -920,11 +977,13 @@ const en = {
         applied: 'Added to the commit field',
         noMessage: 'AI did not produce a usable commit message. You can still write one yourself.',
         exampleMessage: 'Merge release notes update',
-        consent: 'The commit summaries, diff, and any conflict paths shown here will be sent to your configured AI service. Make sure this content can be shared.',
+        consent:
+          'The commit summaries, diff, and any conflict paths shown here will be sent to your configured AI service. Make sure this content can be shared.',
         send: 'Confirm and send',
         working: 'AI is reviewing the current diff…',
         stop: 'Stop review',
-        example: 'The source updates the release notes. Check that the notes still match the target after merging. This example does not contact an AI service.',
+        example:
+          'The source updates the release notes. Check that the notes still match the target after merging. This example does not contact an AI service.',
         exampleConsent: 'This example shows a simulated response. No data will be sent.',
       },
       enable: 'Enable review and merge on this connection',
@@ -933,12 +992,15 @@ const en = {
       noCommits: 'No unique commits',
       more: '{{remaining}} more commits not listed.',
       sourceDiff: 'View source changes',
-      sourceDiffHelp: 'These are the changes from the common base to the source, not the final merge result.',
-      multipleBases: 'There are multiple common bases. Prepare the merge to inspect the actual result.',
+      sourceDiffHelp:
+        'These are the changes from the common base to the source, not the final merge result.',
+      multipleBases:
+        'There are multiple common bases. Prepare the merge to inspect the actual result.',
       noDiff: 'No differences to show.',
       truncated: 'Only the first part of this diff is shown.',
       prepare: 'Prepare merge',
-      prepareHelp: 'Preparing changes the target working tree and index but does not commit or push.',
+      prepareHelp:
+        'Preparing changes the target working tree and index but does not commit or push.',
       pending: 'Merge prepared from “{{branch}}”. Closing this window keeps your progress.',
       staged: 'Staged changes to commit',
       conflicts: 'Conflicting files',
@@ -948,7 +1010,8 @@ const en = {
       refresh: 'Refresh result',
       abort: 'Abort merge',
       confirmAbort: 'Confirm abort',
-      abortHelp: 'Git will try to restore the target working tree to its pre-merge state. Merge changes and conflict resolutions may be lost.',
+      abortHelp:
+        'Git will try to restore the target working tree to its pre-merge state. Merge changes and conflict resolutions may be lost.',
       commit: 'Commit merge',
     },
     conflict: {
@@ -963,7 +1026,8 @@ const en = {
       save: 'Save and stage',
       ai: 'Resolve remaining conflicts with AI',
       aiConfirm: 'Authorize resolution and staging',
-      aiConsent: 'Eligible text versions among the first 24 unresolved conflicts will be sent to your configured AI service. AI reviews and stages approved results. You decide when to commit.',
+      aiConsent:
+        'Eligible text versions among the first 24 unresolved conflicts will be sent to your configured AI service. AI reviews and stages approved results. You decide when to commit.',
       aiWorking: 'AI is resolving and reviewing conflicts. Any staged resolutions will be kept.',
       aiResult_one: 'AI resolved and staged {{count}} file.',
       aiResult_other: 'AI resolved and staged {{count}} files.',
@@ -1246,32 +1310,51 @@ const en = {
   },
   errors: {
     localServiceUnavailable: 'Local services require Windows, or MeGit is shutting down.',
-    localServiceInvalid: 'Enter an existing npm script from package.json or a .ps1 file inside this repository, and confirm that you trust it.',
-    localServicePath: 'The working directory and entry point must stay within this repository, outside Git internals and other worktrees.',
-    localServiceToolMissing: 'Could not find npm alongside the Node.js running MeGit, or could not find Windows PowerShell.',
+    localServiceInvalid:
+      'Enter an existing npm script from package.json or a .ps1 file inside this repository, and confirm that you trust it.',
+    localServicePath:
+      'The working directory and entry point must stay within this repository, outside Git internals and other worktrees.',
+    localServiceToolMissing:
+      'Could not find npm alongside the Node.js running MeGit, or could not find Windows PowerShell.',
     localServiceChanged: 'The service configuration changed. Close and reopen this dialog.',
-    localServiceReview: 'The current startup entry could not be verified against the approved configuration. Review the working directory and startup entry, then save the configuration again.',
-    localServiceStorage: 'Could not read or save the service configuration. Check the MeGit data directory.',
-    localServiceActive: 'This worktree already has a running service or operation. Stop it or wait for it to finish.',
+    localServiceReview:
+      'The current startup entry could not be verified against the approved configuration. Review the working directory and startup entry, then save the configuration again.',
+    localServiceStorage:
+      'Could not read or save the service configuration. Check the MeGit data directory.',
+    localServiceActive:
+      'This worktree already has a running service or operation. Stop it or wait for it to finish.',
     localServiceLimit: 'MeGit can manage up to 12 services at once. Stop another service first.',
-    localServiceLaunch: 'Could not launch the Windows supervisor or start command. Check the output.',
-    localServicePortBusy: 'Another process is using this port. Stop it manually or change the service and its port configuration.',
+    localServiceLaunch:
+      'Could not launch the Windows supervisor or start command. Check the output.',
+    localServicePortBusy:
+      'Another process is using this port. Stop it manually or change the service and its port configuration.',
     localServiceExited: 'The service process exited. Check the output.',
-    localServiceTimeout: 'The service did not listen on the configured port within 30 seconds. MeGit stopped the processes it launched. Check the output.',
+    localServiceTimeout:
+      'The service did not listen on the configured port within 30 seconds. MeGit stopped the processes it launched. Check the output.',
     localBuildUnavailable: 'Local builds require Windows, or MeGit is shutting down.',
     localBuildChanged: 'The build configuration changed. Refresh it and try again.',
-    localBuildReview: 'The build entry differs from the approved configuration. Review the working directory and script, then save it again.',
-    localBuildStorage: 'Could not read or save the build configuration. Check the MeGit data directory.',
-    localBuildActive: 'This worktree already has a build or operation in progress. Cancel it or wait for it to finish.',
+    localBuildReview:
+      'The build entry differs from the approved configuration. Review the working directory and script, then save it again.',
+    localBuildStorage:
+      'Could not read or save the build configuration. Check the MeGit data directory.',
+    localBuildActive:
+      'This worktree already has a build or operation in progress. Cancel it or wait for it to finish.',
     localBuildLimit: 'Up to 12 builds can run at once. Wait for or cancel another build.',
     localBuildLaunch: 'Could not launch the build supervisor or build command. Check the log.',
     localBuildExited: 'The build process exited without reporting a build result. Check the log.',
-    localBuildOutputPath: 'The output directory is missing or outside the repository working directory. Check the build configuration.',
+    localBuildOutputPath:
+      'The output directory is missing or outside the repository working directory. Check the build configuration.',
     localBuildOutputOpen: 'Could not launch File Explorer.',
+    developmentResourcesInvalid: 'Check the resource fields, credentials, and S3 variable prefix.',
+    developmentResourcesChanged: 'Resources changed. Reopen the panel and try again.',
+    developmentResourcesStorage:
+      'Could not read or protect development resources. Check the MeGit data directory and Windows user.',
+    developmentResourceInUse: 'Remove this resource from the repositories that use it first.',
     assistantBoardInvalid: 'The flowchart operation or target is invalid. Generate a new plan.',
     assistantBoardChanged:
       'The flowchart changed or has unsaved changes. Review the current workflow and generate a new plan.',
-    assistantBoardLocked: 'The workflow layout is locked. Unlock it before applying flowchart edits.',
+    assistantBoardLocked:
+      'The workflow layout is locked. Unlock it before applying flowchart edits.',
     assistantOutput:
       'The AI proposed unsupported operations or repositories outside the selected scope. Adjust your request and try again.',
     assistantCommitConsent:
@@ -1294,21 +1377,29 @@ const en = {
     connection: 'Cannot connect to the local MeGit service.',
     aiInvalid: 'Check the AI endpoint, model and input.',
     projectDisabled: 'AI project delivery is off. Enable it in Settings → AI service.',
-    projectPermission: 'This conversation no longer has repository write access. Grant it again to continue.',
-    projectInvalid: 'The project task or proposed changes are invalid. Narrow the scope or regenerate.',
-    projectPath: 'The requested file is outside the allowed scope or is not supported text. No changes were applied.',
-    repositoryEditPath: 'Choose an existing, non-ignored UTF-8 text file in the current working tree. Links, conflicts, and restricted paths cannot be edited.',
-    repositoryEditChanged: 'The branch, file, or preview has changed. Read it again and review the new preview before saving.',
-    repositoryEditField: 'The JSON field is missing or ambiguous, or the new value has the wrong type.',
+    projectPermission:
+      'This conversation no longer has repository write access. Grant it again to continue.',
+    projectInvalid:
+      'The project task or proposed changes are invalid. Narrow the scope or regenerate.',
+    projectPath:
+      'The requested file is outside the allowed scope or is not supported text. No changes were applied.',
+    repositoryEditPath:
+      'Choose an existing, non-ignored UTF-8 text file in the current working tree. Links, conflicts, and restricted paths cannot be edited.',
+    repositoryEditChanged:
+      'The branch, file, or preview has changed. Read it again and review the new preview before saving.',
+    repositoryEditField:
+      'The JSON field is missing or ambiguous, or the new value has the wrong type.',
     repositoryEditVersion: 'Enter a version in X.Y.Z format without a v prefix.',
     repositoryEditNoChange: 'There are no changes to save.',
     repositoryEditDiff: 'The changes are too large to preview in full. Edit in smaller steps.',
-    repositoryEditWrite: 'Not all files could be saved. Any paths listed below were already written. Check the working tree.',
+    repositoryEditWrite:
+      'Not all files could be saved. Any paths listed below were already written. Check the working tree.',
     projectChanged: 'The project, files, or AI settings changed. Regenerate and review the plan.',
     projectPlanMissing: 'This delivery plan has expired or was already used. Generate a new plan.',
     projectWrite: 'Not all changes could be saved. Check the list of files already written.',
     aiNotConfigured: 'Configure the endpoint and model in Settings → AI service first.',
-    aiMergeReviewChanged: 'The merge changed. Refresh the result before requesting another AI review.',
+    aiMergeReviewChanged:
+      'The merge changed. Refresh the result before requesting another AI review.',
     aiMergeReviewOutput: 'AI did not return a valid review. Try again.',
     aiKeyRequired:
       'Enter a new API Key or explicitly clear the saved key when changing the endpoint.',
@@ -1344,7 +1435,8 @@ const en = {
     branchExists: 'A branch with this name already exists. Choose another name.',
     branchNoCommits: 'This repository has no commits. Make an initial commit first.',
     branchStateChanged: 'The current branch or commit changed. Refresh and confirm again.',
-    syncTargetChanged: 'The upstream branch or its local record changed. Refresh and confirm again.',
+    syncTargetChanged:
+      'The upstream branch or its local record changed. Refresh and confirm again.',
     branchTargetChanged: 'The target branch or starting point changed. Refresh and confirm again.',
     branchStartPoint:
       'Choose a commit on the map, an existing local branch, a remote branch or the current commit as a starting point.',
@@ -1431,17 +1523,26 @@ const en = {
     duplicateNode: 'Duplicate nodes or repositories found in the workflow.',
     missingNodeRepo: 'A node refers to a repository that does not exist.',
     invalidEdge: 'Invalid connection endpoints.',
-    relationActionChanged: 'The connection, branch, or commit changed or no longer qualifies. Refresh the workflow and confirm again.',
-    relationNonFastForward: 'Fast-forward integration is not possible. Compare the commits before deciding how to integrate.',
-    relationMergeHistory: 'No verifiable common history was found, or the history is incomplete. The merge cannot be prepared.',
-    relationMergeIncluded: 'The target branch already contains this source commit. No merge is needed.',
-    relationMergeIndexChanged: 'Staged changes have changed. Review the updated result before committing.',
-    relationMergeUnstaged: 'The target has unstaged changes. Review and stage the changes you intend to commit.',
-    relationConflictUnsupported: 'This conflict cannot be opened in the editor. Both sides must have regular UTF-8 text versions.',
+    relationActionChanged:
+      'The connection, branch, or commit changed or no longer qualifies. Refresh the workflow and confirm again.',
+    relationNonFastForward:
+      'Fast-forward integration is not possible. Compare the commits before deciding how to integrate.',
+    relationMergeHistory:
+      'No verifiable common history was found, or the history is incomplete. The merge cannot be prepared.',
+    relationMergeIncluded:
+      'The target branch already contains this source commit. No merge is needed.',
+    relationMergeIndexChanged:
+      'Staged changes have changed. Review the updated result before committing.',
+    relationMergeUnstaged:
+      'The target has unstaged changes. Review and stage the changes you intend to commit.',
+    relationConflictUnsupported:
+      'This conflict cannot be opened in the editor. Both sides must have regular UTF-8 text versions.',
     relationConflictChanged: 'The conflict file or index changed. Reopen the file to continue.',
     relationConflictMarkers: 'Remove the Git conflict markers before saving and staging.',
-    relationConflictStageFailed: 'The result was written to disk, but staging failed. Reload the file and try again.',
-    relationRemoteMismatch: 'The fetch and push destinations differ. Push is not available from this connection.',
+    relationConflictStageFailed:
+      'The result was written to disk, but staging failed. Reload the file and try again.',
+    relationRemoteMismatch:
+      'The fetch and push destinations differ. Push is not available from this connection.',
     invalidGroup:
       'Invalid group members: each node can belong to one group, and a group needs at least one repository.',
     duplicateRelation: 'This relation already exists.',

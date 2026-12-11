@@ -120,6 +120,7 @@ export function startWindowsService(
   onLog: (text: string) => void,
   repository = target.directory,
   mode: LocalTaskKind = 'service',
+  environment: Record<string, string> = {},
 ) {
   const npm = target.kind === 'npm' ? projectNpm() : undefined;
   if (target.kind === 'npm' && !npm) throw new AppError('localServiceToolMissing', 503);
@@ -134,8 +135,9 @@ export function startWindowsService(
         target.entry,
       ]
     : ['-NoProfile', '-NonInteractive', '-File', target.entry];
+  const overrideKeys = new Set(Object.keys(environment));
   const env = Object.fromEntries(
-    Object.entries(process.env).filter(([key]) => !/^MEGIT_/i.test(key)),
+    Object.entries(process.env).filter(([key]) => !/^MEGIT_/i.test(key) && !overrideKeys.has(key.toUpperCase())),
   );
   if (npm && process.argv.includes('--desktop')) {
     const pathKey = Object.keys(env).find((key) => key.toUpperCase() === 'PATH') ?? 'Path';
@@ -149,6 +151,8 @@ export function startWindowsService(
       cwd: path.dirname(process.execPath),
       env: {
         ...env,
+        ...environment,
+        ...(overrideKeys.size ? { MEGIT_RESOURCE_ENV: [...overrideKeys].join(',') } : {}),
         MEGIT_CHILD_FILE: executable,
         MEGIT_CHILD_ARGS: [executable, ...args].map(quote).join(' '),
         MEGIT_CHILD_CWD: target.directory,

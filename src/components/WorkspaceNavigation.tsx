@@ -4,6 +4,8 @@ import { RepositoryAvatar } from './RepositoryAvatar';
 import {
   ArrowUpRight,
   CircleHelp,
+  Database,
+  HardDrive,
   Eye,
   EyeOff,
   FolderCog,
@@ -52,6 +54,8 @@ export function WorkspaceNavigation({
   onSelectRepo,
   onSelectGroup,
   onRepositories,
+  onResources,
+  resourcesActive,
   onCreate,
   workflowHidden,
   workflowAreaId,
@@ -73,6 +77,8 @@ export function WorkspaceNavigation({
   onSelectRepo: (id: string) => void;
   onSelectGroup: (id: string) => void;
   onRepositories: () => void;
+  onResources: () => void;
+  resourcesActive: boolean;
   onCreate: () => void;
   workflowHidden: boolean;
   workflowAreaId: string;
@@ -160,11 +166,7 @@ export function WorkspaceNavigation({
   function action(label: string, icon: ReactNode, onClick: () => void) {
     return (
       <Tooltip content={label} placement="right">
-        <button
-          className="navigation-action"
-          aria-label={label}
-          onClick={onClick}
-        >
+        <button className="navigation-action" aria-label={label} onClick={onClick}>
           {icon}
           {!collapsed && <span>{label}</span>}
         </button>
@@ -205,9 +207,9 @@ export function WorkspaceNavigation({
       <div className="board-list">
         {workspace.boards.map((item) => (
           <button
-            className={`board-item ${item.id === board.id ? 'active' : ''}`}
+            className={`board-item ${item.id === board.id && !resourcesActive ? 'active' : ''}`}
             key={item.id}
-            aria-current={item.id === board.id ? true : undefined}
+            aria-current={item.id === board.id && !resourcesActive ? true : undefined}
             onClick={() => {
               onSelectBoard(item.id);
               if (narrow) onMobileClose();
@@ -221,6 +223,18 @@ export function WorkspaceNavigation({
       </div>
     );
   }
+
+  const storageItem = (
+    <button
+      type="button"
+      className={`board-item ${resourcesActive ? 'active' : ''}`}
+      aria-current={resourcesActive ? 'page' : undefined}
+      onClick={onResources}
+    >
+      <HardDrive size={16} />
+      <span>{t('developmentResources.storage')}</span>
+    </button>
+  );
 
   function repositoryList() {
     return (
@@ -308,6 +322,9 @@ export function WorkspaceNavigation({
                 <p className="navigation-flyout-empty">{t('nav.onBoardEmpty')}</p>
               )}
             </NavigationFlyout>
+            <NavigationFlyout label={t('developmentResources.mine')} icon={<Database size={20} />}>
+              {storageItem}
+            </NavigationFlyout>
           </div>
         )}
         <div
@@ -332,6 +349,14 @@ export function WorkspaceNavigation({
               {repositoryList()}
             </section>
           )}
+          <section className="flow-outline">
+            <div className="sidebar-section-heading">
+              <button type="button" className="text-button" onClick={onResources}>
+                {t('developmentResources.mine')}
+              </button>
+            </div>
+            {storageItem}
+          </section>
         </div>
         <div className="navigation-bottom">
           <div className="navigation-actions">

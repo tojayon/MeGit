@@ -26,6 +26,7 @@ import { readCommitContext } from './ai-commit.js';
 import { checkRemoteRead, githubLoginAvailable, loginRemoteGitHub } from './remote-access.js';
 import { NetworkSettings, testNetworkProxy, withProxyFetch } from './network-proxy.js';
 import { LocalServices } from './local-service.js';
+import { DevelopmentResources } from './development-resources.js';
 import { inspectRepositoryEdit, listRepositoryFiles, previewRepositoryEdit, saveRepositoryEdit } from './repository-files.js';
 import { repositoryEditRequestSchema, repositoryEditSaveSchema, repositoryEditTargetSchema } from '../shared/repository-files.js';
 import { commitHashSchema as hashSchema, localRelationConflict, localRelationMerge, relationSelectionSchema, saveLocalRelationConflict } from './relation-merge.js';
@@ -128,7 +129,8 @@ export function createApp(options: { dataDirectory: string }) {
   const app = express();
   const store = new WorkspaceStore(options.dataDirectory);
   const network = new NetworkSettings(options.dataDirectory);
-  const services = new LocalServices(options.dataDirectory);
+  const resources = new DevelopmentResources(options.dataDirectory);
+  const services = new LocalServices(options.dataDirectory, 'service', (root) => resources.environment(root));
   const builds = new LocalServices(options.dataDirectory, 'build');
   app.locals.closeLocalServices = () => Promise.all([services.close(), builds.close()]);
   const token = randomBytes(32).toString('hex');
@@ -304,6 +306,27 @@ export function createApp(options: { dataDirectory: string }) {
   });
   app.post('/api/repositories/:id/local-service', async (req, res) => {
     res.json(await services.action((await registeredRepository(req.params.id)).path, req.body));
+  });
+  app.get('/api/repositories/:id/development-resources', async (req, res) => {
+    res.json(await resources.describe((await editableRepository(req.params.id)).path));
+  });
+  async function updateDevelopmentResources(body: { action?: unknown; revision?: unknown; resource?: unknown; bindings?: unknown; id?: unknown } | undefined, root?: string) {
+    if (process.platform !== 'win32') throw new AppError('developmentResourcesStorage', 503);
+    if (body?.action === 'save') await resources.save(body.revision, body.resource);
+    else if (body?.action === 'bind' && root) await resources.bind(root, body.revision, body.bindings);
+    else if (body?.action === 'test') await resources.test(body.revision, body.id);
+    else if (body?.action === 'remove') await resources.remove(body.revision, body.id);
+    else throw new AppError('developmentResourcesInvalid');
+    return resources.describe(root);
+  }
+  app.post('/api/repositories/:id/development-resources', async (req, res) => {
+    res.json(await updateDevelopmentResources(req.body, (await editableRepository(req.params.id)).path));
+  });
+  app.get('/api/development-resources', async (_req, res) => {
+    res.json(await resources.describe());
+  });
+  app.post('/api/development-resources', async (req, res) => {
+    res.json(await updateDevelopmentResources(req.body));
   });
   app.get('/api/network/settings', async (_req, res) => res.json(await network.read()));
   app.put('/api/network/settings', async (req, res) => res.json(await network.save(req.body)));

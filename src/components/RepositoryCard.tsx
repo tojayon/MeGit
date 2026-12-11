@@ -34,6 +34,7 @@ export function RepositoryCard({
   onWorktree,
   children,
   serviceControls,
+  titleAction,
   reference,
   referenceMissing,
   showWorktree = true,
@@ -50,6 +51,7 @@ export function RepositoryCard({
   onWorktree?: () => void;
   children?: ReactNode;
   serviceControls?: ReactNode;
+  titleAction?: ReactNode;
   reference?: string;
   referenceMissing?: boolean;
   showWorktree?: boolean;
@@ -138,6 +140,7 @@ export function RepositoryCard({
                 </button>
               </Tooltip>
             </h3>
+            {titleAction}
           </div>
           {state?.error ? (
             <p className="repository-card-status danger-text">

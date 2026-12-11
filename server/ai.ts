@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -8,6 +7,7 @@ import { aiDiagramSchema } from '../shared/ai.js';
 import type { RelationAutoMergeResult, RelationMergeAdvice, RelationMergeSelection, RelationMergeView, RepoState, Repository } from '../shared/types.js';
 import type { ConflictBatchResult } from '../shared/relation-conflicts.js';
 import { AppError } from './errors.js';
+import { protectWindowsData } from './windows-protected-data.js';
 import { commitMessage, commitSummaryMessages, type readCommitContext } from './ai-commit.js';
 import { AssistantService, assistantRouter } from './assistant.js';
 import { ProjectDelivery, projectDeliveryRouter } from './assistant-project.js';
@@ -124,25 +124,7 @@ export function normalizeAiEndpoint(value: string) {
 }
 
 function protect(value: string, decrypt = false): Promise<string> {
-  if (process.platform !== 'win32') throw new AppError('aiStorage', 503);
-  const operation = decrypt ? 'Unprotect' : 'Protect';
-  const script = `Add-Type -AssemblyName System.Security; $bytes=[Convert]::FromBase64String([Console]::In.ReadToEnd()); $result=[System.Security.Cryptography.ProtectedData]::${operation}($bytes,$null,[System.Security.Cryptography.DataProtectionScope]::CurrentUser); [Console]::Out.Write([Convert]::ToBase64String($result))`;
-  return new Promise((resolve, reject) => {
-    const child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-      windowsHide: true,
-      stdio: ['pipe', 'pipe', 'ignore'],
-      timeout: 10000,
-    });
-    let output = '';
-    const fail = () => reject(new AppError('aiStorage', 503));
-    child.on('error', fail);
-    child.stdin.on('error', fail);
-    child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
-      output += chunk;
-    });
-    child.on('close', (code) => (code === 0 && output ? resolve(output) : fail()));
-    child.stdin.end(value);
-  });
+  return protectWindowsData(value, decrypt, 'aiStorage');
 }
 
 export async function completeAi(

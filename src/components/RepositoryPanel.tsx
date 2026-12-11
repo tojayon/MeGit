@@ -51,6 +51,7 @@ import { useViewState, useScrollMemory, viewStorage } from '../lib/use-view-stat
 import { isText, isFiniteNumber } from '../lib/view-storage';
 import { useRepositoryActions } from '../lib/use-repository-actions';
 import { LocalServiceDialog } from './LocalServiceDialog';
+import { DevelopmentResourcesButton } from './DevelopmentResourcesPage';
 import { RepositoryFilesDialog } from './RepositoryFilesDialog';
 import { RepositoryShortcutControl } from './RepositoryShortcutControl';
 
@@ -529,7 +530,11 @@ export function RepositoryToolsPanel({
   if (isWorktree) {
     return (
       <>
-        <section className="worktree-dialog-sync" aria-label={t('repository.remoteSection')} tabIndex={0}>
+        <section
+          className="worktree-dialog-sync"
+          aria-label={t('repository.remoteSection')}
+          tabIndex={0}
+        >
           {sync}
         </section>
         <CommitComposer
@@ -690,7 +695,9 @@ export function WorktreeIdentity({ repo, state }: { repo: Repository; state?: Re
       <RepositoryAvatar repo={repo} size="small" />
       <span className="repository-panel-name">{repo.name}</span>
       {state?.branch && !state.detached && (
-        <span className="worktree-dialog-branch" title={state.branch}>{state.branch}</span>
+        <span className="worktree-dialog-branch" title={state.branch}>
+          {state.branch}
+        </span>
       )}
     </div>
   );
@@ -709,6 +716,7 @@ export function RepositoryPanel({
   onNotice,
   onAvatar,
   onFiles,
+  onOpenResources,
   shortcutField,
   avatarDisabled,
 }: {
@@ -724,6 +732,7 @@ export function RepositoryPanel({
   onNotice: (text: NoticeMessage, error?: boolean) => void;
   onAvatar?: () => void;
   onFiles?: () => void;
+  onOpenResources?: () => void;
   shortcutField?: NonNullable<Snapshot['repositoryFields']>[string];
   avatarDisabled?: boolean;
 }) {
@@ -803,11 +812,19 @@ export function RepositoryPanel({
           >
             <Terminal size={16} />
           </IconButton>
-          {showWorktree && <IconButton label={t('localBuild.title')} onClick={() => setShowLocalBuild(true)}
-            placement={bottomNavigation ? 'top' : 'bottom'}>
-            <Hammer size={16} />
-          </IconButton>}
+          {showWorktree && (
+            <IconButton
+              label={t('localBuild.title')}
+              onClick={() => setShowLocalBuild(true)}
+              placement={bottomNavigation ? 'top' : 'bottom'}
+            >
+              <Hammer size={16} />
+            </IconButton>
+          )}
           <RepositoryInfo repo={repo} state={state} />
+          {showWorktree && !repo.archived && onOpenResources && (
+            <DevelopmentResourcesButton onOpen={onOpenResources} />
+          )}
         </>
       }
     />
@@ -874,7 +891,11 @@ export function RepositoryPanel({
         >
           <div className="dialog-body">
             {view === 'worktree' && repo.shortcut && (
-              <RepositoryShortcutControl shortcut={repo.shortcut} field={shortcutField} onOpen={() => setShowShortcut(true)} />
+              <RepositoryShortcutControl
+                shortcut={repo.shortcut}
+                field={shortcutField}
+                onOpen={() => setShowShortcut(true)}
+              />
             )}
             <RepositoryToolsPanel
               cardRef={cardRef}
@@ -916,7 +937,12 @@ export function RepositoryPanel({
         <LocalServiceDialog key={repo.id} repo={repo} onClose={() => setShowLocalService(false)} />
       )}
       {showLocalBuild && (
-        <LocalServiceDialog key={repo.id + ':build'} repo={repo} mode="build" onClose={() => setShowLocalBuild(false)} />
+        <LocalServiceDialog
+          key={repo.id + ':build'}
+          repo={repo}
+          mode="build"
+          onClose={() => setShowLocalBuild(false)}
+        />
       )}
     </aside>
   );

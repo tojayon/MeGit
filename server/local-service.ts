@@ -177,6 +177,7 @@ export class LocalServices {
   constructor(
     directory: string,
     private readonly mode: LocalTaskKind = 'service',
+    private readonly resourceEnvironment?: (root: string) => Promise<Record<string, string>>,
   ) {
     this.directory = path.join(directory, mode === 'build' ? 'local-builds' : 'local-services');
   }
@@ -412,6 +413,9 @@ export class LocalServices {
         });
         approved = await inspectApproved(approved.fingerprint);
       }
+      const environment = await this.resourceEnvironment?.(root);
+      if (environment && Object.keys(environment).length)
+        approved = await inspectApproved(approved.fingerprint);
       if (record?.supervisor) {
         if (action === 'restart' && active(record)) await this.stop(record);
         else await record.supervisor.done;
@@ -420,17 +424,22 @@ export class LocalServices {
       if (this.closing) throw new AppError(this.taskCode('Unavailable'), 503);
       if ([...this.records.values()].filter((item) => item.supervisor).length >= 12)
         throw new AppError(this.taskCode('Limit'), 409);
-      this.launch(key, approved.target);
+      this.launch(key, approved.target, environment);
       return this.state(root);
     });
   }
 
-  private launch(key: string, target: LocalServiceTarget) {
+  private launch(key: string, target: LocalServiceTarget, environment?: Record<string, string>) {
     for (const [id, record] of this.records) {
       if (this.records.size < 64) break;
       if (!record.supervisor) this.records.delete(id);
     }
     const record: Runtime = { status: 'starting', log: '' };
+    const secrets = Object.entries(environment ?? {})
+      .filter(([name]) => /_(?:SECRET_ACCESS_KEY|ACCESS_KEY_ID)$/.test(name))
+      .map(([, value]) => value)
+      .sort((a, b) => b.length - a.length);
+    let remainder = '';
     let exitCode: number | undefined;
     const supervisor = startWindowsService(
       target,
@@ -456,10 +465,23 @@ export class LocalServices {
         }
       },
       (text) => {
-        record.log = (record.log + text).slice(-16000);
+        let output = remainder + text;
+        for (const secret of secrets) output = output.replaceAll(secret, '[redacted]');
+        let hold = 0;
+        for (const secret of secrets) {
+          for (let length = Math.min(secret.length - 1, output.length); length > hold; length--) {
+            if (output.endsWith(secret.slice(0, length))) {
+              hold = length;
+              break;
+            }
+          }
+        }
+        remainder = hold ? output.slice(-hold) : '';
+        record.log = (record.log + output.slice(0, output.length - hold)).slice(-16000);
       },
       key,
       this.mode,
+      environment,
     );
     this.records.set(key, record);
     record.supervisor = supervisor;

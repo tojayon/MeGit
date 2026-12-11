@@ -1253,6 +1253,74 @@ button.repository-card-count:is(:hover, :focus-visible) {
 .repository-card-title-row .tooltip-anchor {
   max-inline-size: 100%;
 }
+.repository-card-title-row > .tooltip-anchor {
+  flex: none;
+}
+.development-resource-section {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+.workspace-body[hidden],
+.development-resource-page[hidden] {
+  display: none;
+}
+.development-resource-page {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: var(--space-4);
+}
+.development-resource-page > :is(header, form, footer) {
+  max-width: var(--local-service-console-width);
+  margin-inline: auto;
+}
+.development-resource-page > form {
+  padding-inline: 0;
+}
+.development-resource-header,
+.development-resource-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.development-resource-header {
+  padding-block-end: var(--space-3);
+  border-block-end: 1px solid var(--border);
+}
+.development-resource-header h2 {
+  margin: 0;
+  font-size: var(--text-body);
+}
+.development-resource-footer {
+  justify-content: flex-end;
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--border);
+}
+.development-resource-section > :is(h3, p),
+.development-resource-list {
+  margin: 0;
+}
+.development-resource-list {
+  width: 100%;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+.development-resource-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding-block: var(--space-2);
+  border-block-start: 1px solid var(--border);
+}
+.development-resource-row > div {
+  flex: 1;
+  min-width: 0;
+}
 .repository-card-title-button {
   min-inline-size: 0;
   padding: 0;

@@ -48,6 +48,7 @@ import { Tooltip } from './components/Tooltip';
 import { GitCommandPreview } from './components/GitCommandPreview';
 import { statusArguments } from '../shared/git-commands';
 import { WorkspaceNavigation } from './components/WorkspaceNavigation';
+import { DevelopmentResourcesPage } from './components/DevelopmentResourcesPage';
 import { GroupDialog } from './components/GroupDialog';
 import { GroupPanel } from './components/GroupPanel';
 import { WorkflowSettingsDialog } from './components/WorkflowSettingsDialog';
@@ -156,6 +157,14 @@ export default function App() {
   const [groupMembers, setGroupMembers] = useState<string[]>([]);
   const [notice, setNotice] = useState<{ text: NoticeMessage; error: boolean } | null>(null);
   const [sidebar, setSidebar] = useViewState('app.sidebar', false, isBoolean);
+  const [resourcePage, setResourcePage] = useState<string | null>(null);
+  const [visitedResources, setVisitedResources] = useState<string[]>([]);
+  function openResources(repository?: { id: string }) {
+    const id = repository?.id ?? '';
+    setVisitedResources((visited) => (visited.includes(id) ? visited : [...visited, id]));
+    setResourcePage(id);
+    setSidebar(false);
+  }
   const [workflowHidden, setWorkflowHidden] = useViewState('app.workflow-hidden', false, isBoolean);
   const [savedTabs, setSavedTabs] = useViewState('app.workflow-tabs', null, isWorkflowTabList);
   const [legacyClosedBoard] = useState(() => viewStorage.read('app.closed-board'));
@@ -173,7 +182,8 @@ export default function App() {
   useLayoutEffect(() => {
     const legacy = viewStorage.read('app.dock');
     if (!isInspectorState(legacy) || !legacy.boardId) return;
-    if (!viewStorage.read(dockKey(legacy.boardId))) viewStorage.write(dockKey(legacy.boardId), legacy);
+    if (!viewStorage.read(dockKey(legacy.boardId)))
+      viewStorage.write(dockKey(legacy.boardId), legacy);
     viewStorage.write('app.dock', undefined);
   }, []);
   const boardClosed =
@@ -182,9 +192,12 @@ export default function App() {
     (id: string) => {
       setSavedTabs((previous) => {
         if (previous?.includes(id)) return previous;
-        const tabs = previous === null
-          ? board && !boardClosed ? [board.id] : []
-          : previous.filter((tab) => workspace?.boards.some((item) => item.id === tab));
+        const tabs =
+          previous === null
+            ? board && !boardClosed
+              ? [board.id]
+              : []
+            : previous.filter((tab) => workspace?.boards.some((item) => item.id === tab));
         return tabs.includes(id) ? tabs : [...tabs, id];
       });
     },
@@ -196,7 +209,8 @@ export default function App() {
   const openDetails = useCallback(
     (kind: InspectorItem['kind'], id: string, scope?: string) => {
       const boardId = scope || board?.id;
-      if (boardId) updateDock(boardId, (previous) => openInspector(previous, boardId, { kind, id }));
+      if (boardId)
+        updateDock(boardId, (previous) => openInspector(previous, boardId, { kind, id }));
     },
     [board?.id],
   );
@@ -206,7 +220,9 @@ export default function App() {
       ...board.nodes.map((node) => `repository:${node.id}`),
       ...board.edges.map((edge) => `relation:${edge.id}`),
     ];
-    queueMicrotask(() => updateDock(board.id, (previous) => reconcileInspectors(previous, board.id, valid)));
+    queueMicrotask(() =>
+      updateDock(board.id, (previous) => reconcileInspectors(previous, board.id, valid)),
+    );
   }, [board]);
   useEffect(() => {
     if (!board) return;
@@ -304,7 +320,10 @@ export default function App() {
       if (worktree) {
         const repo = workspace?.repositories.find((entry) => entry.id === node.repoId);
         if (!repo) return;
-        viewStorage.write(`${viewKey(targetBoard.id, node.id, node.ref || 'HEAD', repo.path)}.tools`, 'worktree');
+        viewStorage.write(
+          `${viewKey(targetBoard.id, node.id, node.ref || 'HEAD', repo.path)}.tools`,
+          'worktree',
+        );
       }
       reopenTab(targetBoard.id);
       setSelectedRepo(node.repoId);
@@ -554,6 +573,7 @@ export default function App() {
     );
   }
   function switchWorkflow(id: string) {
+    setResourcePage(null);
     if (id === board!.id) return;
     clearSelection();
     setSnapshot(null);
@@ -622,14 +642,22 @@ export default function App() {
         snapshot={snapshot}
         selectedRepo={selectedIds.length === 1 ? selectedIds[0] : null}
         selectedGroup={selectedGroup}
-        onSelectGroup={openGroup}
+        onSelectGroup={(id) => {
+          setResourcePage(null);
+          openGroup(id);
+        }}
         mobileOpen={sidebar}
         onMobileClose={closeSidebar}
         onSelectBoard={(id) => {
           reopenTab(id);
           switchWorkflow(id);
         }}
-        onSelectRepo={(id) => openRepo(id, undefined, true)}
+        onSelectRepo={(id) => {
+          setResourcePage(null);
+          openRepo(id, undefined, true);
+        }}
+        resourcesActive={resourcePage !== null}
+        onResources={() => openResources()}
         onRepositories={() => setModal('repositories')}
         onCreate={() => setModal('new-board')}
         workflowHidden={workflowHidden}
@@ -678,7 +706,7 @@ export default function App() {
       />
       <main
         className="main-workspace"
-        aria-label={board.name}
+        aria-label={resourcePage === null ? board.name : t('developmentResources.mine')}
         inert={sidebar || undefined}
         tabIndex={-1}
         data-details-trigger
@@ -724,17 +752,41 @@ export default function App() {
             )}
           </div>
         )}
-        <div className="workspace-body" data-workflow-hidden={workflowHidden}>
+        {visitedResources.map((id) => {
+          const repository = id
+            ? workspace.repositories.find((repo) => repo.id === id && !repo.archived)
+            : undefined;
+          if (id && !repository) return null;
+          return (
+            <DevelopmentResourcesPage
+              key={id}
+              repository={repository}
+              active={resourcePage === id}
+              navigation={
+                <Button size="compact" onClick={() => setResourcePage(null)}>
+                  {t('developmentResources.back')}
+                </Button>
+              }
+            />
+          );
+        })}
+        <div
+          className="workspace-body"
+          data-workflow-hidden={workflowHidden}
+          hidden={resourcePage !== null}
+        >
           <section className="workflow-panel" id={workflowAreaId} hidden={workflowHidden}>
-            {tabs.filter((item) => item.id !== board.id).map((item) => (
-              <div
-                key={item.id}
-                id={workflowPanelId(workflowTabsId, item.id)}
-                role="tabpanel"
-                aria-labelledby={workflowTabId(workflowTabsId, item.id)}
-                hidden
-              />
-            ))}
+            {tabs
+              .filter((item) => item.id !== board.id)
+              .map((item) => (
+                <div
+                  key={item.id}
+                  id={workflowPanelId(workflowTabsId, item.id)}
+                  role="tabpanel"
+                  aria-labelledby={workflowTabId(workflowTabsId, item.id)}
+                  hidden
+                />
+              ))}
             <div
               className="workspace-canvas"
               hidden={boardClosed}
@@ -840,6 +892,7 @@ export default function App() {
                   );
                 }}
                 onSelectRepo={(id) => openRepo(id, undefined, true)}
+                onOpenResources={openResources}
                 onWorktree={(id) => openRepo(id, undefined, true, true)}
                 onSelectEdge={openEdge}
                 onSelectConnection={(id) => {
@@ -1047,6 +1100,7 @@ export default function App() {
                         onNotice={notify}
                         onAvatar={() => setAvatarRepositoryId(activeRepo.id)}
                         onFiles={() => setRepositoryFiles(activeRepo.id)}
+                        onOpenResources={() => openResources(activeRepo)}
                         shortcutField={snapshot?.repositoryFields?.[activeRepo.id]}
                         avatarDisabled={saveStatus === 'failed'}
                       />
@@ -1129,7 +1183,10 @@ export default function App() {
           removeDisabled={saveStatus === 'failed'}
           onSave={(details) => {
             update((draft) => {
-              Object.assign(draft.boards.find((item) => item.id === board.id)!, details);
+              Object.assign(
+                draft.boards.find((item) => item.id === board.id)!,
+                details,
+              );
             });
             setModal(null);
           }}
@@ -1405,24 +1462,34 @@ export default function App() {
             }
           />
         )}
-      {repositoryFiles && workspace.repositories.filter((repo) => repo.id === repositoryFiles && !repo.archived).map((repo) => (
-        <RepositoryFilesDialog
-          key={`${repo.id}:${repo.path}`}
-          repo={repo}
-          onClose={() => setRepositoryFiles(null)}
-          onSaved={() => {
-            void refresh();
-            notify({ key: 'repositoryFiles.saved' });
-          }}
-          onShortcut={saveStatus === 'failed' ? undefined : (shortcut) => update((draft) => {
-            const target = draft.repositories.find((item) => item.id === repo.id && item.path === repo.path);
-            if (target) {
-              if (shortcut) target.shortcut = shortcut;
-              else delete target.shortcut;
-            }
-          })}
-        />
-      ))}
+      {repositoryFiles &&
+        workspace.repositories
+          .filter((repo) => repo.id === repositoryFiles && !repo.archived)
+          .map((repo) => (
+            <RepositoryFilesDialog
+              key={`${repo.id}:${repo.path}`}
+              repo={repo}
+              onClose={() => setRepositoryFiles(null)}
+              onSaved={() => {
+                void refresh();
+                notify({ key: 'repositoryFiles.saved' });
+              }}
+              onShortcut={
+                saveStatus === 'failed'
+                  ? undefined
+                  : (shortcut) =>
+                      update((draft) => {
+                        const target = draft.repositories.find(
+                          (item) => item.id === repo.id && item.path === repo.path,
+                        );
+                        if (target) {
+                          if (shortcut) target.shortcut = shortcut;
+                          else delete target.shortcut;
+                        }
+                      })
+              }
+            />
+          ))}
       {notice && (
         <div
           className={`toast ${notice.error ? 'toast-error' : ''}`}

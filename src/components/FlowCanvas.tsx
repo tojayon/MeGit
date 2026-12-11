@@ -3,6 +3,7 @@ import { RepositoryCard } from './RepositoryCard';
 import { LocalServiceCardControls } from './LocalServiceCardControls';
 import { LocalBuildCardButton } from './LocalBuildCardButton';
 import { LocalServiceDialog } from './LocalServiceDialog';
+import { DevelopmentResourcesButton } from './DevelopmentResourcesPage';
 import { useLocalServiceCards } from '../lib/use-local-service-cards';
 import type { LocalServiceAction, LocalServiceCardState } from '../../shared/local-service';
 import { useRepositoryActions } from '../lib/use-repository-actions';
@@ -126,6 +127,7 @@ type RepoNode = Node<
     build?: LocalServiceCardState;
     buildProblem?: unknown;
     onOpenBuild: (repo: Repository) => void;
+    onOpenResources: (repo: Repository) => void;
     onOpen: (id: string) => void;
     onWorktree: (id: string) => void;
     boardId: string;
@@ -187,22 +189,34 @@ const RepositoryNode = memo(function RepositoryNode({ id, data, selected }: Node
       }
       showWorktree={cardUsesWorktree(data.ref, state)}
       onWorktree={() => data.onWorktree(id)}
-      serviceControls={!data.ref && state && !state.error && <>
-        {data.service && <LocalServiceCardControls
-          key={`${repo.id}:${repo.path}`}
-          service={data.service}
-          pending={data.servicePending}
-          readProblem={data.serviceProblem}
-          onAction={(action, revision) => data.onServiceAction(repo.id, action, revision)}
-        />}
-        {data.build && (
-          <LocalBuildCardButton
-            build={data.build}
-            readProblem={data.buildProblem}
-            onOpen={() => data.onOpenBuild(repo)}
-          />
-        )}
-      </>}
+      titleAction={
+        !data.ref &&
+        !repo.archived && <DevelopmentResourcesButton onOpen={() => data.onOpenResources(repo)} />
+      }
+      serviceControls={
+        !data.ref &&
+        state &&
+        !state.error && (
+          <>
+            {data.service && (
+              <LocalServiceCardControls
+                key={`${repo.id}:${repo.path}`}
+                service={data.service}
+                pending={data.servicePending}
+                readProblem={data.serviceProblem}
+                onAction={(action, revision) => data.onServiceAction(repo.id, action, revision)}
+              />
+            )}
+            {data.build && (
+              <LocalBuildCardButton
+                build={data.build}
+                readProblem={data.buildProblem}
+                onOpen={() => data.onOpenBuild(repo)}
+              />
+            )}
+          </>
+        )
+      }
       onOpen={() => onOpen(id)}
     >
       <RepositoryPorts name={repo.name} />
@@ -351,6 +365,7 @@ function CanvasContents({
   selectedGroup,
   selectedIds,
   onSelectRepo,
+  onOpenResources,
   onWorktree,
   onRepositoryState,
   onRefresh,
@@ -388,6 +403,7 @@ function CanvasContents({
   selectedGroup: string | null;
   selectedIds: string[];
   onSelectRepo: (id: string) => void;
+  onOpenResources: (repo: Repository) => void;
   onWorktree: (id: string) => void;
   onRepositoryState: (id: string, state: RepoState) => void;
   onRefresh: () => Promise<void>;
@@ -423,9 +439,16 @@ function CanvasContents({
 }) {
   const { t } = useTranslation();
   const { preferences } = usePreferences();
-  const localServices = useLocalServiceCards(board.id, board.nodes.some((node) => !node.ref));
+  const localServices = useLocalServiceCards(
+    board.id,
+    board.nodes.some((node) => !node.ref),
+  );
   const serviceByRepo = new Map(localServices.cards.map((service) => [service.repoId, service]));
-  const localBuilds = useLocalServiceCards(board.id, board.nodes.some((node) => !node.ref), 'build');
+  const localBuilds = useLocalServiceCards(
+    board.id,
+    board.nodes.some((node) => !node.ref),
+    'build',
+  );
   const buildByRepo = new Map(localBuilds.cards.map((build) => [build.repoId, build]));
   const [buildRepository, setBuildRepository] = useState<Repository | null>(null);
   const { zoomIn, zoomOut, fitView, screenToFlowPosition } = useReactFlow();
@@ -496,7 +519,10 @@ function CanvasContents({
   const [exporting, setExporting] = useState(false);
   const [routeEditing, setRouteEditing] = useState<string | null>(null);
   const [relationAction, setRelationAction] = useState<{
-    id: string; selection: RelationMergeSelection; shortcut: RelationShortcut; repo: Repository;
+    id: string;
+    selection: RelationMergeSelection;
+    shortcut: RelationShortcut;
+    repo: Repository;
   } | null>(null);
   const [exportError, setExportError] = useState(false);
   const [dimensions, setDimensions] = useState<Record<string, Size>>({});
@@ -526,9 +552,10 @@ function CanvasContents({
     position: localPositions[n.id] || n.position,
   }));
   const positionedBoard = { ...board, nodes: positioned, notes: positionedNotes };
-  const hasFlowchart = positionedNotes.some((note) => note.kind && note.kind !== 'note') ||
+  const hasFlowchart =
+    positionedNotes.some((note) => note.kind && note.kind !== 'note') ||
     Boolean(board.connections?.length);
-  const visibleConnections = hideFlowchart ? [] : (board.connections || []);
+  const visibleConnections = hideFlowchart ? [] : board.connections || [];
   const allGroups = board.groups || [];
   const focusedIds = focus ? selectedNodeIds(board, focus.ids) : [];
   const focusIds =
@@ -675,6 +702,7 @@ function CanvasContents({
             build: buildByRepo.get(node.repoId),
             buildProblem: localBuilds.problem,
             onOpenBuild: setBuildRepository,
+            onOpenResources,
             onOpen: onSelectRepo,
             boardId: board.id,
             onState: onRepositoryState,
@@ -721,8 +749,10 @@ function CanvasContents({
   }
   const edges: CanvasEdge[] = visible.map(({ relation, source, target }): RelationEdge => {
     const focused = seeds.length > 0 && context.edgeIds.has(relation.id);
-    const sync = relationsSaved && source === relation.source && target === relation.target
-      ? relationShortcuts(relation, board.nodes, repositories, snapshot) : undefined;
+    const sync =
+      relationsSaved && source === relation.source && target === relation.target
+        ? relationShortcuts(relation, board.nodes, repositories, snapshot)
+        : undefined;
     const siblings = parallel.get(
       JSON.stringify([
         source,
@@ -774,9 +804,15 @@ function CanvasContents({
         focused,
         onOpen: onSelectEdge,
         shortcuts: sync?.shortcuts,
-        onShortcut: sync ? (shortcut) => setRelationAction({
-          id: relation.id, selection: sync.base, shortcut, repo: sync.repo,
-        }) : undefined,
+        onShortcut: sync
+          ? (shortcut) =>
+              setRelationAction({
+                id: relation.id,
+                selection: sync.base,
+                shortcut,
+                repo: sync.repo,
+              })
+          : undefined,
         labelOffset: (siblings.indexOf(relation.id) - (siblings.length - 1) / 2) * 30,
       },
     };
@@ -1691,7 +1727,10 @@ function CanvasContents({
             </button>
           </Tooltip>
           {(hasFlowchart || hideFlowchart) && (
-            <Tooltip placement="right" content={t(hideFlowchart ? 'canvas.showFlowchart' : 'canvas.hideFlowchart')}>
+            <Tooltip
+              placement="right"
+              content={t(hideFlowchart ? 'canvas.showFlowchart' : 'canvas.hideFlowchart')}
+            >
               <button
                 type="button"
                 className="canvas-tool"
@@ -1701,11 +1740,16 @@ function CanvasContents({
                 onClick={() => {
                   if (!hideFlowchart) {
                     setFocus(null);
-                    const remaining = selectedIds.filter((id) => !positionedNotes.some(
-                      (note) => note.id === id && note.kind && note.kind !== 'note',
-                    ));
-                    if (remaining.length !== selectedIds.length ||
-                      visibleConnections.some((connection) => connection.id === selectedEdge))
+                    const remaining = selectedIds.filter(
+                      (id) =>
+                        !positionedNotes.some(
+                          (note) => note.id === id && note.kind && note.kind !== 'note',
+                        ),
+                    );
+                    if (
+                      remaining.length !== selectedIds.length ||
+                      visibleConnections.some((connection) => connection.id === selectedEdge)
+                    )
                       onSelection(remaining);
                   }
                   setHideFlowchart(!hideFlowchart);
@@ -1744,31 +1788,38 @@ function CanvasContents({
         )}
       </div>
       {buildRepository && (
-        <LocalServiceDialog repo={buildRepository} mode="build" onClose={() => setBuildRepository(null)} />
+        <LocalServiceDialog
+          repo={buildRepository}
+          mode="build"
+          onClose={() => setBuildRepository(null)}
+        />
       )}
-      {relationAction && (relationAction.shortcut.type === 'merge' ? (
-        <RelationMergeDialog
-          boardId={board.id}
-          edgeId={relationAction.id}
-          selection={relationAction.selection}
-          sourceRepo={repositories.find((repo) => repo.id === relationAction.selection.sourceRepo)}
-          targetRepo={relationAction.repo}
-          onClose={() => setRelationAction(null)}
-          onState={(state) => onRepositoryState(relationAction.repo.id, state)}
-          onRefresh={onRefresh}
-        />
-      ) : (
-        <RelationActionDialog
-          action={{ ...relationAction.selection, type: relationAction.shortcut.type }}
-          shortcut={relationAction.shortcut}
-          repo={relationAction.repo}
-          onRun={(action) => api.relationAction(board.id, relationAction.id, action)}
-          onClose={() => setRelationAction(null)}
-          onState={(state) => onRepositoryState(relationAction.repo.id, state)}
-          onRefresh={onRefresh}
-          onNotice={onNotice}
-        />
-      ))}
+      {relationAction &&
+        (relationAction.shortcut.type === 'merge' ? (
+          <RelationMergeDialog
+            boardId={board.id}
+            edgeId={relationAction.id}
+            selection={relationAction.selection}
+            sourceRepo={repositories.find(
+              (repo) => repo.id === relationAction.selection.sourceRepo,
+            )}
+            targetRepo={relationAction.repo}
+            onClose={() => setRelationAction(null)}
+            onState={(state) => onRepositoryState(relationAction.repo.id, state)}
+            onRefresh={onRefresh}
+          />
+        ) : (
+          <RelationActionDialog
+            action={{ ...relationAction.selection, type: relationAction.shortcut.type }}
+            shortcut={relationAction.shortcut}
+            repo={relationAction.repo}
+            onRun={(action) => api.relationAction(board.id, relationAction.id, action)}
+            onClose={() => setRelationAction(null)}
+            onState={(state) => onRepositoryState(relationAction.repo.id, state)}
+            onRefresh={onRefresh}
+            onNotice={onNotice}
+          />
+        ))}
     </div>
   );
 }

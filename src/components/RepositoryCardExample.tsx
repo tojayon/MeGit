@@ -6,6 +6,8 @@ import { RepositoryCard } from './RepositoryCard';
 import { LocalServiceCardControls } from './LocalServiceCardControls';
 import { LocalBuildCardButton } from './LocalBuildCardButton';
 import { LocalServiceExample } from './LocalServiceDialog';
+import { DevelopmentResourcesButton, DevelopmentResourcesPage } from './DevelopmentResourcesPage';
+import { useRef } from 'react';
 import { RepositoryShortcutControl } from './RepositoryShortcutControl';
 import { Dialog } from './Dialogs';
 import { Button } from './Button';
@@ -23,6 +25,8 @@ export function RepositoryCardExample() {
   const [versionDraft, setVersionDraft] = useState<string | null>(null);
   const [built, setBuilt] = useState(false);
   const [showBuild, setShowBuild] = useState(false);
+  const [showResources, setShowResources] = useState(false);
+  const resourcesOpener = useRef<HTMLElement | null>(null);
   const repo = { id: 'card-example', name: 'MeGit / repository-with-a-long-name', path: '' };
   const [service, setService] = useState<LocalServiceCardState>({
     repoId: 'card-example',
@@ -78,6 +82,14 @@ export function RepositoryCardExample() {
         onMessage={setMessage}
         busy=""
         onWorktree={() => setShowWorktree(true)}
+        titleAction={
+          <DevelopmentResourcesButton
+            onOpen={() => {
+              resourcesOpener.current = document.activeElement as HTMLElement | null;
+              setShowResources(true);
+            }}
+          />
+        }
         serviceControls={
           <>
             <LocalServiceCardControls
@@ -112,6 +124,42 @@ export function RepositoryCardExample() {
           built={built}
           onBuild={() => setBuilt(true)}
           onClose={() => setShowBuild(false)}
+        />
+      )}
+      {showResources && (
+        <DevelopmentResourcesPage
+          repository={repo}
+          navigation={
+            <Button
+              size="compact"
+              onClick={() => {
+                setShowResources(false);
+                resourcesOpener.current?.focus();
+              }}
+            >
+              {t('developmentResources.back')}
+            </Button>
+          }
+          example={{
+            revision: 'preview',
+            available: true,
+            bindings: [
+              { resourceId: 'preview', purpose: 'Attachments', variablePrefix: 'MEWIKI_SERVER_S3' },
+            ],
+            resources: [
+              {
+                id: 'preview',
+                name: 'Development S3',
+                endpoint: 'https://storage.example.test',
+                region: 'us-east-1',
+                bucket: 'dev-attachments',
+                prefix: 'attachments',
+                forcePathStyle: true,
+                hasCredentials: true,
+                repositories: [],
+              },
+            ],
+          }}
         />
       )}
       {showWorktree && (
