@@ -171,6 +171,7 @@ export const errorMessages = {
   developmentResourcesChanged: '资源已被修改。请重新打开面板后重试。',
   developmentResourcesStorage: '无法读取或保护本机开发资源。请检查 MeGit 数据目录和 Windows 用户身份。',
   developmentResourceInUse: '请先解除使用此资源的仓库绑定。',
+  developmentResourcesCopyDenied: '此字段已禁止复制。',
 } as const;
 export type ErrorCode = keyof typeof errorMessages;
 export interface ErrorInfo {

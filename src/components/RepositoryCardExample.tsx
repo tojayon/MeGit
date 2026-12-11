@@ -159,6 +159,15 @@ export function RepositoryCardExample() {
                 repositories: [],
               },
             ],
+            credentials: [{
+              id: 'credential-preview',
+              name: 'Development account',
+              provider: 'S3',
+              fields: [
+                { id: 'access-preview', key: 'accessKeyId', label: 'Access key ID', type: 'text', sensitive: false, copyAllowed: true, hasValue: true },
+                { id: 'secret-preview', key: 'secretAccessKey', label: 'Secret access key', type: 'password', sensitive: true, copyAllowed: true, hasValue: true },
+              ],
+            }],
           }}
         />
       )}

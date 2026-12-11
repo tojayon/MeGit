@@ -5,6 +5,30 @@ export interface BucketConfiguration {
   bucket: string;
   prefix: string;
   forcePathStyle: boolean;
+  credentialRef?: {
+    resourceId: string;
+    accessKeyFieldId: string;
+    secretKeyFieldId: string;
+  };
+}
+
+export type CredentialFieldType = 'text' | 'url' | 'password';
+
+export interface CredentialField {
+  id: string;
+  key: string;
+  label: string;
+  type: CredentialFieldType;
+  sensitive: boolean;
+  copyAllowed: boolean;
+  hasValue: boolean;
+}
+
+export interface CredentialResource {
+  id: string;
+  name: string;
+  provider: string;
+  fields: CredentialField[];
 }
 
 export interface BucketResource extends BucketConfiguration {
@@ -24,5 +48,6 @@ export interface DevelopmentResourceView {
   revision: string;
   available: boolean;
   resources: BucketResource[];
+  credentials: CredentialResource[];
   bindings: ResourceBinding[];
 }

@@ -51,6 +51,7 @@ try {
             ].map((suffix) => `${binding.variablePrefix}_${suffix}`),
           })),
           resources: view.resources,
+          credentials: view.credentials,
         },
         null,
         values.json ? undefined : 2,

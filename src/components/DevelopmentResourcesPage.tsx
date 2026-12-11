@@ -1,9 +1,29 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import { Database, FlaskConical, Pencil, Plus, Save, Trash2 } from 'lucide-react';
+import {
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type ReactNode,
+} from 'react';
+import {
+  Clipboard,
+  Database,
+  Eye,
+  EyeOff,
+  FlaskConical,
+  Pencil,
+  Plus,
+  Save,
+  Trash2,
+} from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type {
   BucketConfiguration,
   BucketResource,
+  CredentialField,
+  CredentialResource,
   DevelopmentResourceView,
   ResourceBinding,
 } from '../../shared/development-resources';
@@ -12,6 +32,7 @@ import { formatError } from '../lib/messages';
 import { Button } from './Button';
 import { Field } from './Field';
 import { IconButton } from './IconButton';
+import { copyTextWithExpiry } from '../lib/temporary-clipboard';
 
 const emptyBucket: BucketConfiguration = {
   name: '',
@@ -26,7 +47,26 @@ const emptyBinding: ResourceBinding = {
   purpose: '',
   variablePrefix: 'MEWIKI_SERVER_S3',
 };
-type Draft = BucketConfiguration & { id?: string; accessKeyId: string; secretAccessKey: string };
+type Draft = BucketConfiguration & { id?: string };
+type CredentialFieldDraft = CredentialField & { value: string };
+function newCredentialField(): CredentialFieldDraft {
+  return {
+    id: crypto.randomUUID(),
+    key: '',
+    label: '',
+    type: 'password',
+    sensitive: true,
+    copyAllowed: false,
+    hasValue: false,
+    value: '',
+  };
+}
+type CredentialDraft = {
+  id?: string;
+  name: string;
+  provider: string;
+  fields: CredentialFieldDraft[];
+};
 
 export function DevelopmentResourcesButton({ onOpen }: { onOpen: () => void }) {
   const { t } = useTranslation();
@@ -47,11 +87,13 @@ export function DevelopmentResourcesButton({ onOpen }: { onOpen: () => void }) {
 
 export function DevelopmentResourcesPage({
   repository,
+  category = 'storage',
   active = true,
   navigation,
   example,
 }: {
   repository?: { id: string; name: string };
+  category?: 'storage' | 'credentials';
   active?: boolean;
   navigation?: ReactNode;
   example?: DevelopmentResourceView;
@@ -65,14 +107,23 @@ export function DevelopmentResourcesPage({
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState<Draft>();
+  const [credentialDraft, setCredentialDraft] = useState<CredentialDraft>();
   const [binding, setBinding] = useState<ResourceBinding>();
   const [editingIndex, setEditingIndex] = useState(-1);
   const [confirmed, setConfirmed] = useState(false);
+  const [revealed, setRevealed] = useState<Record<string, string>>({});
+  const [clipboardNotice, setClipboardNotice] = useState('');
+  const copyVersion = useRef(0);
+  const revealRequest = useRef<AbortController | null>(null);
+  const revealTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const resource = view?.resources.find(({ id }) => id === draft?.id);
-  const needsCredentials =
-    !resource || resource.endpoint !== draft?.endpoint.trim().replace(/\/$/, '');
+  const selectedCredential = view?.credentials.find(
+    ({ id }) => id === draft?.credentialRef?.resourceId,
+  );
+  const hasInlineCredential = !!resource?.hasCredentials && !resource.credentialRef;
+  const configuredCredential = !!draft?.credentialRef || hasInlineCredential;
   const viewOnly = !!example || !view?.available;
-  const editing = !!draft || !!binding;
+  const editing = !!draft || !!binding || !!credentialDraft;
 
   useEffect(() => {
     if (example || !active || editing || busy) return;
@@ -86,6 +137,17 @@ export function DevelopmentResourcesPage({
       });
     return () => controller.abort();
   }, [endpoint, example, active, editing, busy]);
+
+  useLayoutEffect(() => {
+    if (!active) return;
+    const timers = revealTimers.current;
+    return () => {
+      revealRequest.current?.abort();
+      for (const timer of timers.values()) clearTimeout(timer);
+      timers.clear();
+      setRevealed({});
+    };
+  }, [active]);
 
   async function reload() {
     setBusy(true);
@@ -101,6 +163,7 @@ export function DevelopmentResourcesPage({
 
   async function apply(action: string, payload: object, onSaved?: () => void) {
     if (viewOnly || busy || !view) return;
+    setRevealed({});
     setBusy(true);
     setError(null);
     try {
@@ -130,28 +193,120 @@ export function DevelopmentResourcesPage({
       bucket,
       prefix,
       forcePathStyle,
-      accessKeyId: '',
-      secretAccessKey: '',
+      credentialRef: item?.credentialRef,
     });
+  }
+
+  function editCredential(item?: CredentialResource) {
+    setError(null);
+    setRevealed({});
+    setCredentialDraft(
+      item
+        ? {
+            id: item.id,
+            name: item.name,
+            provider: item.provider,
+            fields: item.fields.map((field) => ({ ...field, value: '' })),
+          }
+        : {
+            name: '',
+            provider: '',
+            fields: [newCredentialField()],
+          },
+    );
+  }
+
+  function revealTimerKey(credentialId: string, fieldId: string) {
+    return `${credentialId}:${fieldId}`;
+  }
+
+  async function revealField(
+    credentialId: string,
+    field: CredentialField,
+    purpose: 'view' | 'copy',
+  ) {
+    if (!view || busy || !active) return;
+    const controller = new AbortController();
+    revealRequest.current = controller;
+    setBusy(true);
+    setError(null);
+    setClipboardNotice('');
+    try {
+      const result = await request<{ value: string; copyAllowed: boolean; sensitive: boolean }>(
+        endpoint,
+        {
+          method: 'POST',
+          signal: controller.signal,
+          body: JSON.stringify({
+            action: 'credential-reveal',
+            revision: view.revision,
+            id: credentialId,
+            fieldId: field.id,
+            purpose,
+          }),
+        },
+      );
+      if (controller.signal.aborted) return;
+      if (purpose === 'copy') {
+        const version = ++copyVersion.current;
+        const { cleanup } = await copyTextWithExpiry(result.value).catch(() => {
+          setClipboardNotice(t('developmentResources.clipboardWriteFailed'));
+          return { cleanup: undefined };
+        });
+        if (!cleanup) return;
+        setClipboardNotice(t('developmentResources.copied', { name: field.label, seconds: 30 }));
+        void cleanup.then((status) => {
+          if (copyVersion.current !== version) return;
+          setClipboardNotice(
+            t(
+              `developmentResources.clipboard${status === 'cleared' ? 'Cleared' : status === 'changed' ? 'Changed' : 'Unavailable'}`,
+            ),
+          );
+        });
+        return;
+      }
+      const key = revealTimerKey(credentialId, field.id);
+      const previous = revealTimers.current.get(key);
+      if (previous) clearTimeout(previous);
+      setRevealed((values) => ({ ...values, [key]: result.value }));
+      revealTimers.current.set(
+        key,
+        setTimeout(() => {
+          setRevealed((values) => {
+            const next = { ...values };
+            delete next[key];
+            return next;
+          });
+          revealTimers.current.delete(key);
+        }, 30_000),
+      );
+    } catch (problem) {
+      if (!controller.signal.aborted) setError(problem);
+    } finally {
+      if (revealRequest.current === controller) revealRequest.current = null;
+      setBusy(false);
+    }
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (draft) {
-      const { accessKeyId, secretAccessKey, ...config } = draft;
-      if (resource?.repositories.length && !confirmed) return;
+    if (credentialDraft) {
       void apply(
-        'save',
+        'credential-save',
         {
-          resource: {
-            ...config,
-            ...(accessKeyId || secretAccessKey
-              ? { credentials: { accessKeyId, secretAccessKey } }
-              : {}),
+          credential: {
+            id: credentialDraft.id,
+            name: credentialDraft.name,
+            provider: credentialDraft.provider,
+            fields: credentialDraft.fields.map(({ hasValue: _hasValue, ...field }) => field),
           },
         },
-        () => setDraft(undefined),
+        () => setCredentialDraft(undefined),
       );
+    } else if (draft) {
+      const config = draft;
+      if (resource?.repositories.length && !confirmed) return;
+      void apply('save', { resource: config }, () => setDraft(undefined));
     } else if (binding && view && repository) {
       const bindings = [...view.bindings];
       if (editingIndex < 0) bindings.push(binding);
@@ -163,11 +318,18 @@ export function DevelopmentResourcesPage({
   return (
     <section
       className="development-resource-page"
+      data-category={category}
       aria-labelledby={`${formId}-title`}
       hidden={!active}
     >
       <header className="development-resource-header">
-        <h2 id={`${formId}-title`}>{t('developmentResources.storage')}</h2>
+        <h2 id={`${formId}-title`}>
+          {t(
+            category === 'credentials'
+              ? 'developmentResources.credentials'
+              : 'developmentResources.storage',
+          )}
+        </h2>
         {navigation}
       </header>
       <form id={formId} className="dialog-body" onSubmit={submit}>
@@ -183,7 +345,274 @@ export function DevelopmentResourcesPage({
         )}
         {!view && error == null && <p role="status">{t('localService.loading')}</p>}
         {view && !view.available && <p role="status">{t('developmentResources.windowsOnly')}</p>}
-        {draft ? (
+        {category === 'credentials' && credentialDraft ? (
+          <section className="development-resource-section credential-editor">
+            <Field label={t('developmentResources.credentialName')}>
+              <input
+                value={credentialDraft.name}
+                required
+                maxLength={100}
+                disabled={busy}
+                onChange={(event) =>
+                  setCredentialDraft({ ...credentialDraft, name: event.target.value })
+                }
+              />
+            </Field>
+            <Field label={t('developmentResources.provider')}>
+              <input
+                value={credentialDraft.provider}
+                maxLength={100}
+                disabled={busy}
+                onChange={(event) =>
+                  setCredentialDraft({ ...credentialDraft, provider: event.target.value })
+                }
+              />
+            </Field>
+            <h3>{t('developmentResources.fields')}</h3>
+            {credentialDraft.fields.map((field, index) => (
+              <div className="credential-field-editor" key={field.id}>
+                <Field label={t('developmentResources.fieldKey')}>
+                  <input
+                    value={field.key}
+                    required
+                    maxLength={64}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setCredentialDraft({
+                        ...credentialDraft,
+                        fields: credentialDraft.fields.map((item, at) =>
+                          at === index ? { ...item, key: event.target.value } : item,
+                        ),
+                      })
+                    }
+                  />
+                </Field>
+                <Field label={t('developmentResources.fieldLabel')}>
+                  <input
+                    value={field.label}
+                    required
+                    maxLength={100}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setCredentialDraft({
+                        ...credentialDraft,
+                        fields: credentialDraft.fields.map((item, at) =>
+                          at === index ? { ...item, label: event.target.value } : item,
+                        ),
+                      })
+                    }
+                  />
+                </Field>
+                <Field label={t('developmentResources.fieldType')}>
+                  <select
+                    value={field.type}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setCredentialDraft({
+                        ...credentialDraft,
+                        fields: credentialDraft.fields.map((item, at) =>
+                          at === index
+                            ? { ...item, type: event.target.value as CredentialField['type'] }
+                            : item,
+                        ),
+                      })
+                    }
+                  >
+                    <option value="text">{t('developmentResources.textType')}</option>
+                    <option value="url">{t('developmentResources.urlType')}</option>
+                    <option value="password">{t('developmentResources.passwordType')}</option>
+                  </select>
+                </Field>
+                <Field
+                  label={
+                    field.hasValue
+                      ? t('developmentResources.replaceValue')
+                      : t('developmentResources.value')
+                  }
+                >
+                  <input
+                    type={field.sensitive ? 'password' : 'text'}
+                    autoComplete="off"
+                    value={field.value}
+                    placeholder={
+                      field.hasValue ? t('developmentResources.keepCredentials') : undefined
+                    }
+                    disabled={busy}
+                    onChange={(event) =>
+                      setCredentialDraft({
+                        ...credentialDraft,
+                        fields: credentialDraft.fields.map((item, at) =>
+                          at === index ? { ...item, value: event.target.value } : item,
+                        ),
+                      })
+                    }
+                  />
+                </Field>
+                <label className="branch-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={field.sensitive}
+                    onChange={(event) =>
+                      setCredentialDraft({
+                        ...credentialDraft,
+                        fields: credentialDraft.fields.map((item, at) =>
+                          at === index ? { ...item, sensitive: event.target.checked } : item,
+                        ),
+                      })
+                    }
+                  />
+                  {t('developmentResources.sensitive')}
+                </label>
+                <label className="branch-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={field.copyAllowed}
+                    onChange={(event) =>
+                      setCredentialDraft({
+                        ...credentialDraft,
+                        fields: credentialDraft.fields.map((item, at) =>
+                          at === index ? { ...item, copyAllowed: event.target.checked } : item,
+                        ),
+                      })
+                    }
+                  />
+                  {t('developmentResources.allowCopy')}
+                </label>
+                <IconButton
+                  label={t('developmentResources.removeField')}
+                  disabled={
+                    credentialDraft.fields.length === 1 ||
+                    !!view?.resources.some(
+                      (resource) =>
+                        resource.credentialRef?.resourceId === credentialDraft.id &&
+                        [
+                          resource.credentialRef?.accessKeyFieldId,
+                          resource.credentialRef?.secretKeyFieldId,
+                        ].includes(field.id),
+                    )
+                  }
+                  onClick={() =>
+                    setCredentialDraft({
+                      ...credentialDraft,
+                      fields: credentialDraft.fields.filter((_, at) => at !== index),
+                    })
+                  }
+                >
+                  <Trash2 size={15} />
+                </IconButton>
+              </div>
+            ))}
+            <Button
+              size="compact"
+              icon={<Plus size={15} />}
+              onClick={() =>
+                setCredentialDraft({
+                  ...credentialDraft,
+                  fields: [...credentialDraft.fields, newCredentialField()],
+                })
+              }
+            >
+              {t('developmentResources.addField')}
+            </Button>
+          </section>
+        ) : category === 'credentials' ? (
+          <section className="development-resource-section">
+            {!view?.credentials.length && (
+              <p className="muted">{t('developmentResources.emptyCredentials')}</p>
+            )}
+            {clipboardNotice && <p role="status">{clipboardNotice}</p>}
+            {clipboardNotice && (
+              <p className="muted">{t('developmentResources.clipboardHistory')}</p>
+            )}
+            <ul className="development-resource-list">
+              {view?.credentials.map((credential) => (
+                <li className="credential-resource-row" key={credential.id}>
+                  <header>
+                    <strong>{credential.name}</strong>
+                    <span>{credential.provider}</span>
+                    <IconButton
+                      label={t('developmentResources.editCredential', { name: credential.name })}
+                      disabled={busy}
+                      onClick={() => editCredential(credential)}
+                    >
+                      <Pencil size={15} />
+                    </IconButton>
+                    <IconButton
+                      label={t('developmentResources.removeCredential', { name: credential.name })}
+                      variant="danger"
+                      disabled={busy}
+                      onClick={() => void apply('credential-remove', { id: credential.id })}
+                    >
+                      <Trash2 size={15} />
+                    </IconButton>
+                  </header>
+                  {credential.fields.map((field) => {
+                    const key = revealTimerKey(credential.id, field.id);
+                    const value = revealed[key];
+                    return (
+                      <div className="credential-value-row" key={field.id}>
+                        <div>
+                          <strong>{field.label}</strong>
+                          <code>{field.key}</code>
+                          <span>
+                            {field.hasValue
+                              ? (value ??
+                                (field.sensitive
+                                  ? '••••••••'
+                                  : t('developmentResources.valueSaved')))
+                              : t('developmentResources.noValue')}
+                          </span>
+                        </div>
+                        {field.hasValue && (
+                          <IconButton
+                            disabled={viewOnly || busy}
+                            label={t(
+                              value
+                                ? 'developmentResources.hideValue'
+                                : 'developmentResources.showValue',
+                              { name: field.label },
+                            )}
+                            onClick={() => {
+                              if (value) {
+                                const timer = revealTimers.current.get(key);
+                                if (timer) clearTimeout(timer);
+                                revealTimers.current.delete(key);
+                                setRevealed((values) => {
+                                  const next = { ...values };
+                                  delete next[key];
+                                  return next;
+                                });
+                              } else void revealField(credential.id, field, 'view');
+                            }}
+                          >
+                            {value ? <EyeOff size={15} /> : <Eye size={15} />}
+                          </IconButton>
+                        )}
+                        {field.hasValue && field.copyAllowed && (
+                          <IconButton
+                            disabled={viewOnly || busy}
+                            label={t('developmentResources.copyValue', { name: field.label })}
+                            onClick={() => void revealField(credential.id, field, 'copy')}
+                          >
+                            <Clipboard size={15} />
+                          </IconButton>
+                        )}
+                      </div>
+                    );
+                  })}
+                </li>
+              ))}
+            </ul>
+            <Button
+              size="compact"
+              icon={<Plus size={15} />}
+              disabled={viewOnly || busy}
+              onClick={() => editCredential()}
+            >
+              {t('developmentResources.addCredential')}
+            </Button>
+          </section>
+        ) : draft ? (
           <>
             {(['name', 'endpoint', 'region', 'bucket', 'prefix'] as const).map((key) => (
               <Field key={key} label={t(`developmentResources.${key}`)}>
@@ -204,26 +633,77 @@ export function DevelopmentResourcesPage({
               />
               {t('developmentResources.pathStyle')}
             </label>
-            {(['accessKeyId', 'secretAccessKey'] as const).map((key) => (
-              <Field
-                key={key}
-                label={t(`developmentResources.${key}`)}
-                hint={
-                  !needsCredentials && key === 'accessKeyId'
-                    ? t('developmentResources.keepCredentials')
-                    : undefined
-                }
+            <Field label={t('developmentResources.credentialReference')}>
+              <select
+                value={draft.credentialRef?.resourceId ?? ''}
+                disabled={busy}
+                required={!hasInlineCredential}
+                onChange={(event) => {
+                  const selected = view?.credentials.find(({ id }) => id === event.target.value);
+                  setDraft({
+                    ...draft,
+                    credentialRef: selected
+                      ? {
+                          resourceId: selected.id,
+                          accessKeyFieldId:
+                            selected.fields.find(
+                              (field) => field.key === 'accessKeyId' && field.hasValue,
+                            )?.id ?? '',
+                          secretKeyFieldId:
+                            selected.fields.find(
+                              (field) => field.key === 'secretAccessKey' && field.hasValue,
+                            )?.id ?? '',
+                        }
+                      : undefined,
+                  });
+                }}
               >
-                <input
-                  type="password"
-                  autoComplete="off"
-                  value={draft[key]}
-                  disabled={busy}
-                  required={needsCredentials || !!draft.accessKeyId || !!draft.secretAccessKey}
-                  onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
-                />
-              </Field>
-            ))}
+                <option value="" disabled={!hasInlineCredential}>
+                  {hasInlineCredential
+                    ? t('developmentResources.inlineCredential')
+                    : t('developmentResources.chooseCredential')}
+                </option>
+                {view?.credentials.map((credential) => (
+                  <option key={credential.id} value={credential.id}>
+                    {credential.name}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {selectedCredential &&
+              draft.credentialRef &&
+              (
+                [
+                  ['accessKeyFieldId', 'developmentResources.accessKeyField'],
+                  ['secretKeyFieldId', 'developmentResources.secretKeyField'],
+                ] as const
+              ).map(([property, label]) => (
+                <Field key={property} label={t(label)}>
+                  <select
+                    required
+                    value={draft.credentialRef?.[property] ?? ''}
+                    disabled={busy}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        credentialRef: { ...draft.credentialRef!, [property]: event.target.value },
+                      })
+                    }
+                  >
+                    <option value="">{t('developmentResources.chooseCredentialField')}</option>
+                    {selectedCredential.fields
+                      .filter((field) => field.hasValue)
+                      .map((field) => (
+                        <option key={field.id} value={field.id}>
+                          {field.label} ({field.key})
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+              ))}
+            {!view?.credentials.length && (
+              <p className="muted">{t('developmentResources.emptyCredentials')}</p>
+            )}
             {!!resource?.repositories.length && (
               <div>
                 <ul className="development-resource-list">
@@ -347,6 +827,15 @@ export function DevelopmentResourcesPage({
                         <div>
                           {item.bucket} · {item.endpoint}
                         </div>
+                        <div>
+                          {item.credentialRef
+                            ? view.credentials.find(
+                                ({ id }) => id === item.credentialRef?.resourceId,
+                              )?.name
+                            : item.hasCredentials
+                              ? t('developmentResources.inlineCredential')
+                              : t('developmentResources.noValue')}
+                        </div>
                         {item.check && (
                           <div role="status">
                             {t(
@@ -400,12 +889,13 @@ export function DevelopmentResourcesPage({
           )
         )}
       </form>
-      {(draft || binding) && (
+      {(draft || binding || credentialDraft) && (
         <footer className="development-resource-footer">
           <Button
             disabled={busy}
             onClick={() => {
               setDraft(undefined);
+              setCredentialDraft(undefined);
               setBinding(undefined);
               setError(null);
             }}
@@ -418,7 +908,9 @@ export function DevelopmentResourcesPage({
             variant="primary"
             icon={<Save size={16} />}
             busy={busy}
-            disabled={!!resource?.repositories.length && !confirmed}
+            disabled={
+              (!!resource?.repositories.length && !confirmed) || (!!draft && !configuredCredential)
+            }
           >
             {t('common.save')}
           </Button>

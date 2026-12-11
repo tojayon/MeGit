@@ -11,6 +11,7 @@ import {
   FolderCog,
   FolderGit2,
   Group,
+  KeyRound,
   Network,
   ChevronsLeft,
   ChevronsRight,
@@ -55,7 +56,9 @@ export function WorkspaceNavigation({
   onSelectGroup,
   onRepositories,
   onResources,
+  onCredentials,
   resourcesActive,
+  resourceCategory,
   onCreate,
   workflowHidden,
   workflowAreaId,
@@ -78,7 +81,9 @@ export function WorkspaceNavigation({
   onSelectGroup: (id: string) => void;
   onRepositories: () => void;
   onResources: () => void;
+  onCredentials: () => void;
   resourcesActive: boolean;
+  resourceCategory: 'storage' | 'credentials' | null;
   onCreate: () => void;
   workflowHidden: boolean;
   workflowAreaId: string;
@@ -227,12 +232,19 @@ export function WorkspaceNavigation({
   const storageItem = (
     <button
       type="button"
-      className={`board-item ${resourcesActive ? 'active' : ''}`}
-      aria-current={resourcesActive ? 'page' : undefined}
+      className={`board-item ${resourceCategory === 'storage' ? 'active' : ''}`}
+      aria-current={resourceCategory === 'storage' ? 'page' : undefined}
       onClick={onResources}
     >
       <HardDrive size={16} />
       <span>{t('developmentResources.storage')}</span>
+    </button>
+  );
+  const credentialItem = (
+    <button type="button" className={`board-item ${resourceCategory === 'credentials' ? 'active' : ''}`}
+      aria-current={resourceCategory === 'credentials' ? 'page' : undefined} onClick={onCredentials}>
+      <KeyRound size={16} />
+      <span>{t('developmentResources.credentials')}</span>
     </button>
   );
 
@@ -324,6 +336,7 @@ export function WorkspaceNavigation({
             </NavigationFlyout>
             <NavigationFlyout label={t('developmentResources.mine')} icon={<Database size={20} />}>
               {storageItem}
+              {credentialItem}
             </NavigationFlyout>
           </div>
         )}
@@ -356,6 +369,7 @@ export function WorkspaceNavigation({
               </button>
             </div>
             {storageItem}
+            {credentialItem}
           </section>
         </div>
         <div className="navigation-bottom">

@@ -159,8 +159,11 @@ export default function App() {
   const [sidebar, setSidebar] = useViewState('app.sidebar', false, isBoolean);
   const [resourcePage, setResourcePage] = useState<string | null>(null);
   const [visitedResources, setVisitedResources] = useState<string[]>([]);
-  function openResources(repository?: { id: string }) {
-    const id = repository?.id ?? '';
+  function openResources(
+    repository?: { id: string },
+    category: 'storage' | 'credentials' = 'storage',
+  ) {
+    const id = repository ? `repo:${repository.id}` : category;
     setVisitedResources((visited) => (visited.includes(id) ? visited : [...visited, id]));
     setResourcePage(id);
     setSidebar(false);
@@ -657,7 +660,11 @@ export default function App() {
           openRepo(id, undefined, true);
         }}
         resourcesActive={resourcePage !== null}
+        resourceCategory={
+          resourcePage === 'credentials' ? 'credentials' : resourcePage !== null ? 'storage' : null
+        }
         onResources={() => openResources()}
+        onCredentials={() => openResources(undefined, 'credentials')}
         onRepositories={() => setModal('repositories')}
         onCreate={() => setModal('new-board')}
         workflowHidden={workflowHidden}
@@ -753,14 +760,15 @@ export default function App() {
           </div>
         )}
         {visitedResources.map((id) => {
-          const repository = id
-            ? workspace.repositories.find((repo) => repo.id === id && !repo.archived)
+          const repository = id.startsWith('repo:')
+            ? workspace.repositories.find((repo) => repo.id === id.slice(5) && !repo.archived)
             : undefined;
-          if (id && !repository) return null;
+          if (id.startsWith('repo:') && !repository) return null;
           return (
             <DevelopmentResourcesPage
               key={id}
               repository={repository}
+              category={id === 'credentials' ? 'credentials' : 'storage'}
               active={resourcePage === id}
               navigation={
                 <Button size="compact" onClick={() => setResourcePage(null)}>

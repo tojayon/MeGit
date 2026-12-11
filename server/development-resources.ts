@@ -50,7 +50,7 @@ const bucketSchema = z.strictObject({
     ),
   forcePathStyle: z.boolean(),
 });
-const credentialSchema = z.strictObject({
+const bucketCredentialsSchema = z.strictObject({
   accessKeyId: z.string().regex(/^[a-zA-Z0-9_+=,.@-]{1,512}$/),
   secretAccessKey: z
     .string()
@@ -60,12 +60,47 @@ const credentialSchema = z.strictObject({
 });
 const inputSchema = bucketSchema.extend({
   id: z.uuid().optional(),
-  credentials: credentialSchema.optional(),
+  credentials: bucketCredentialsSchema.optional(),
+  credentialRef: z
+    .strictObject({
+      resourceId: z.uuid(),
+      accessKeyFieldId: z.uuid(),
+      secretKeyFieldId: z.uuid(),
+    })
+    .optional(),
 });
 const savedSchema = bucketSchema.extend({
   id: z.uuid(),
-  encrypted: z.string().min(1).max(24000),
+  encrypted: z.string().min(1).max(24000).optional(),
+  credentialRef: inputSchema.shape.credentialRef,
   check: z.strictObject({ ok: z.boolean(), at: z.number() }).optional(),
+});
+const credentialFieldInputSchema = z.strictObject({
+  id: z.uuid(),
+  key: z
+    .string()
+    .trim()
+    .regex(/^[A-Za-z_][A-Za-z0-9_]{0,63}$/),
+  label: z.string().trim().min(1).max(100),
+  type: z.enum(['text', 'url', 'password']),
+  sensitive: z.boolean(),
+  copyAllowed: z.boolean(),
+  value: z.string().max(8192).optional(),
+});
+const credentialInputSchema = z.strictObject({
+  id: z.uuid().optional(),
+  name: z.string().trim().min(1).max(100),
+  provider: z.string().trim().max(100),
+  fields: z.array(credentialFieldInputSchema).min(1).max(64),
+});
+const savedCredentialSchema = z.strictObject({
+  id: z.uuid(),
+  name: z.string().trim().min(1).max(100),
+  provider: z.string().trim().max(100),
+  fields: z
+    .array(credentialFieldInputSchema.omit({ value: true }).extend({ hasValue: z.boolean() }))
+    .max(64),
+  encryptedValues: z.string().max(524288),
 });
 const bindingSchema = z.strictObject({
   resourceId: z.uuid(),
@@ -78,10 +113,11 @@ const bindingSchema = z.strictObject({
 const storeSchema = z.strictObject({
   revision: z.union([z.literal('initial'), z.uuid()]),
   resources: z.array(savedSchema).max(256),
+  credentials: z.array(savedCredentialSchema).max(256).default([]),
   bindings: z.record(z.string(), z.array(bindingSchema).max(16)),
 });
 type Store = z.infer<typeof storeSchema>;
-type Credentials = z.infer<typeof credentialSchema>;
+type Credentials = z.infer<typeof bucketCredentialsSchema>;
 
 async function checkBucket(bucket: BucketConfiguration, credentials: Credentials) {
   const client = new S3Client({
@@ -126,7 +162,7 @@ export class DevelopmentResources {
       return storeSchema.parse(JSON.parse(await readFile(this.filename, 'utf8')));
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === 'ENOENT')
-        return { revision: 'initial', resources: [], bindings: {} };
+        return { revision: 'initial', resources: [], credentials: [], bindings: {} };
       throw new AppError('developmentResourcesStorage', 503);
     }
   }
@@ -155,7 +191,7 @@ export class DevelopmentResources {
 
   async describe(root?: string, boundOnly = false): Promise<DevelopmentResourceView> {
     const store = await this.read();
-    const bindings = root ? store.bindings[repoKey(root)] ?? [] : [];
+    const bindings = root ? (store.bindings[repoKey(root)] ?? []) : [];
     return {
       revision: store.revision,
       available: process.platform === 'win32',
@@ -166,35 +202,181 @@ export class DevelopmentResources {
         )
         .map(({ encrypted, ...resource }) => ({
           ...resource,
-          hasCredentials: !!encrypted,
+          hasCredentials: !!encrypted || !!resource.credentialRef,
           repositories: boundOnly
             ? []
             : Object.entries(store.bindings)
                 .filter(([, items]) => items.some((item) => item.resourceId === resource.id))
                 .map(([repo]) => repo),
         })),
+      credentials: store.credentials
+        .filter(
+          ({ id }) =>
+            !boundOnly ||
+            store.resources.some(
+              (resource) =>
+                resource.credentialRef?.resourceId === id &&
+                bindings.some((binding) => binding.resourceId === resource.id),
+            ),
+        )
+        .map((credential) => ({
+          id: credential.id,
+          name: credential.name,
+          provider: credential.provider,
+          fields: credential.fields,
+        })),
     };
+  }
+
+  async saveCredential(revision: unknown, input: unknown) {
+    const parsed = credentialInputSchema.safeParse(input);
+    if (
+      !parsed.success ||
+      new Set(parsed.data.fields.map(({ id }) => id)).size !== parsed.data.fields.length ||
+      new Set(parsed.data.fields.map(({ key }) => key.toLowerCase())).size !==
+        parsed.data.fields.length
+    )
+      throw new AppError('developmentResourcesInvalid');
+    const { id = randomUUID(), ...config } = parsed.data;
+    const next = await this.change(revision, async (store) => {
+      const index = store.credentials.findIndex((credential) => credential.id === id);
+      const previous = store.credentials[index];
+      if ((!previous && store.credentials.length >= 256) || (parsed.data.id && !previous))
+        throw new AppError('developmentResourcesInvalid');
+      const referencedFields = store.resources
+        .filter((resource) => resource.credentialRef?.resourceId === id)
+        .flatMap((resource) => [
+          resource.credentialRef!.accessKeyFieldId,
+          resource.credentialRef!.secretKeyFieldId,
+        ]);
+      if (referencedFields.some((fieldId) => !config.fields.some((field) => field.id === fieldId)))
+        throw new AppError('developmentResourceInUse', 409);
+      const oldValues = previous ? await this.credentialValues(previous) : {};
+      const values: Record<string, string> = {};
+      for (const field of config.fields) {
+        if (field.value !== undefined && field.value !== '') values[field.id] = field.value;
+        else if (Object.hasOwn(oldValues, field.id)) values[field.id] = oldValues[field.id];
+      }
+      const encryptedValues = Object.keys(values).length
+        ? await this.protect(Buffer.from(JSON.stringify(values)).toString('base64'))
+        : '';
+      if (encryptedValues.length > 524288) throw new AppError('developmentResourcesInvalid');
+      const credential = {
+        id,
+        name: config.name,
+        provider: config.provider,
+        fields: config.fields.map(({ value: _value, ...field }) => ({
+          ...field,
+          hasValue: Object.hasOwn(values, field.id),
+        })),
+        encryptedValues,
+      };
+      if (previous) store.credentials[index] = credential;
+      else store.credentials.push(credential);
+      for (const resource of store.resources) {
+        const ref = resource.credentialRef;
+        if (ref?.resourceId !== id) continue;
+        if (
+          !bucketCredentialsSchema.safeParse({
+            accessKeyId: values[ref.accessKeyFieldId],
+            secretAccessKey: values[ref.secretKeyFieldId],
+          }).success
+        )
+          throw new AppError('developmentResourcesInvalid');
+        if (
+          values[ref.accessKeyFieldId] !== oldValues[ref.accessKeyFieldId] ||
+          values[ref.secretKeyFieldId] !== oldValues[ref.secretKeyFieldId]
+        )
+          delete resource.check;
+      }
+    });
+    return { id, revision: next };
+  }
+
+  async removeCredential(revision: unknown, id: unknown) {
+    return this.change(revision, (store) => {
+      if (!store.credentials.some((credential) => credential.id === id))
+        throw new AppError('developmentResourcesInvalid');
+      if (store.resources.some((resource) => resource.credentialRef?.resourceId === id))
+        throw new AppError('developmentResourceInUse', 409);
+      store.credentials = store.credentials.filter((credential) => credential.id !== id);
+    });
+  }
+
+  async revealCredentialField(
+    revision: unknown,
+    id: unknown,
+    fieldId: unknown,
+    purpose: unknown = 'view',
+  ) {
+    const store = await this.read();
+    if (store.revision !== revision) throw new AppError('developmentResourcesChanged', 409);
+    const credential = store.credentials.find((item) => item.id === id);
+    const field = credential?.fields.find((item) => item.id === fieldId);
+    if (!credential || !field) throw new AppError('developmentResourcesInvalid');
+    if (purpose !== 'view' && purpose !== 'copy') throw new AppError('developmentResourcesInvalid');
+    if (purpose === 'copy' && !field.copyAllowed)
+      throw new AppError('developmentResourcesCopyDenied', 403);
+    const values = await this.credentialValues(credential);
+    if (!Object.hasOwn(values, field.id)) throw new AppError('developmentResourcesInvalid');
+    return { value: values[field.id], copyAllowed: field.copyAllowed, sensitive: field.sensitive };
+  }
+
+  private async credentialValues(
+    credential: Store['credentials'][number],
+  ): Promise<Record<string, string>> {
+    if (!credential.encryptedValues) return {};
+    try {
+      const decrypted = await this.protect(credential.encryptedValues, true);
+      const values = z
+        .record(z.string(), z.string())
+        .parse(JSON.parse(Buffer.from(decrypted, 'base64').toString('utf8')));
+      return values;
+    } catch {
+      throw new AppError('developmentResourcesStorage', 503);
+    }
   }
 
   async save(revision: unknown, input: unknown) {
     const parsed = inputSchema.safeParse(input);
     if (!parsed.success) throw new AppError('developmentResourcesInvalid');
-    const { id = randomUUID(), credentials, ...config } = parsed.data;
+    const { id = randomUUID(), credentials, credentialRef, ...config } = parsed.data;
+    if (credentials && credentialRef) throw new AppError('developmentResourcesInvalid');
     const next = await this.change(revision, async (store) => {
       const index = store.resources.findIndex((resource) => resource.id === id);
       const previous = store.resources[index];
       if (
-        (!previous && !credentials) ||
+        (!previous && !credentials && !parsed.data.credentialRef) ||
         (parsed.data.id && !previous) ||
         (!previous && store.resources.length >= 256)
       )
         throw new AppError('developmentResourcesInvalid');
-      if (previous && previous.endpoint !== config.endpoint && !credentials)
+      if (previous && previous.endpoint !== config.endpoint && !credentials && !credentialRef)
         throw new AppError('developmentResourcesInvalid');
+      if (credentialRef) {
+        const credential = store.credentials.find((item) => item.id === credentialRef.resourceId);
+        if (!credential || credentialRef.accessKeyFieldId === credentialRef.secretKeyFieldId)
+          throw new AppError('developmentResourcesInvalid');
+        const values = await this.credentialValues(credential);
+        if (
+          !bucketCredentialsSchema.safeParse({
+            accessKeyId: values[credentialRef.accessKeyFieldId],
+            secretAccessKey: values[credentialRef.secretKeyFieldId],
+          }).success
+        )
+          throw new AppError('developmentResourcesInvalid');
+      }
       const encrypted = credentials
         ? await this.protect(Buffer.from(JSON.stringify(credentials)).toString('base64'))
-        : previous.encrypted;
-      const resource = { ...config, id, encrypted };
+        : credentialRef
+          ? undefined
+          : previous?.encrypted;
+      const resource = {
+        ...config,
+        id,
+        encrypted,
+        credentialRef: encrypted ? undefined : (credentialRef ?? previous?.credentialRef),
+      };
       if (previous) store.resources[index] = resource;
       else store.resources.push(resource);
     });
@@ -231,13 +413,25 @@ export class DevelopmentResources {
     });
   }
 
-  private async credentials(encrypted: string) {
-    try {
-      const value = await this.protect(encrypted, true);
-      return credentialSchema.parse(JSON.parse(Buffer.from(value, 'base64').toString('utf8')));
-    } catch {
-      throw new AppError('developmentResourcesStorage', 503);
+  private async bucketCredentials(
+    store: Store,
+    resource: Store['resources'][number],
+  ): Promise<Credentials> {
+    if (resource.credentialRef) {
+      const credential = store.credentials.find(
+        ({ id }) => id === resource.credentialRef?.resourceId,
+      );
+      if (!credential) throw new AppError('developmentResourcesStorage', 503);
+      const values = await this.credentialValues(credential);
+      const accessKeyId = values[resource.credentialRef.accessKeyFieldId];
+      const secretAccessKey = values[resource.credentialRef.secretKeyFieldId];
+      return bucketCredentialsSchema.parse({ accessKeyId, secretAccessKey });
     }
+    if (!resource.encrypted) throw new AppError('developmentResourcesStorage', 503);
+    const decrypted = await this.protect(resource.encrypted, true);
+    return bucketCredentialsSchema.parse(
+      JSON.parse(Buffer.from(decrypted, 'base64').toString('utf8')),
+    );
   }
 
   async test(revision: unknown, id: unknown) {
@@ -245,7 +439,7 @@ export class DevelopmentResources {
     if (store.revision !== revision) throw new AppError('developmentResourcesChanged', 409);
     const resource = store.resources.find((item) => item.id === id);
     if (!resource) throw new AppError('developmentResourcesInvalid');
-    const credentials = await this.credentials(resource.encrypted);
+    const credentials = await this.bucketCredentials(store, resource);
     const ok = await this.probe(resource, credentials).then(
       () => true,
       () => false,
@@ -263,7 +457,7 @@ export class DevelopmentResources {
     for (const { resourceId, variablePrefix } of store.bindings[repoKey(root)] ?? []) {
       const resource = store.resources.find(({ id }) => id === resourceId);
       if (!resource) throw new AppError('developmentResourcesStorage', 503);
-      const credentials = await this.credentials(resource.encrypted);
+      const credentials = await this.bucketCredentials(store, resource);
       for (const [key, value] of Object.entries({
         ENDPOINT: resource.endpoint,
         REGION: resource.region,

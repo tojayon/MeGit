@@ -1310,6 +1310,38 @@ button.repository-card-count:is(:hover, :focus-visible) {
   list-style: none;
   overflow-wrap: anywhere;
 }
+.credential-editor > .field,
+.credential-field-editor {
+  width: 100%;
+  min-width: 0;
+}
+.credential-field-editor {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+  align-items: start;
+  gap: var(--space-3);
+  padding-block: var(--space-3);
+  border-block-start: 1px solid var(--border);
+}
+.credential-resource-row {
+  padding-block: var(--space-3);
+  border-block-start: 1px solid var(--border);
+}
+.credential-resource-row > header,
+.credential-value-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding-block: var(--space-1);
+}
+.credential-resource-row > header > strong,
+.credential-value-row > div {
+  flex: 1;
+  min-width: 0;
+}
+.credential-value-row :is(code, span) {
+  display: block;
+}
 .development-resource-row {
   display: flex;
   align-items: center;

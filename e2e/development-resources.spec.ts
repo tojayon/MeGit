@@ -49,9 +49,55 @@ test('whiteboard resources reach the managed process and CLI summaries omit cred
       { id: 'resource-card', repoId: 'resource-fixture', position: { x: 150, y: 200 } },
     ];
     expect((await request.put('/api/workspace', { headers, data: workspace })).ok()).toBe(true);
+    await page.addInitScript(() => {
+      let text = '';
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          readText: async () => text,
+          writeText: async (value: string) => {
+            text = value;
+          },
+        },
+      });
+    });
+    await page.clock.install();
     await page.goto('/');
     await page.getByRole('button', { name: '我的资源', exact: true }).click();
     const dialog = page.getByRole('region', { name: '存储', exact: true });
+    await page.getByRole('button', { name: '凭据', exact: true }).click();
+    const credentials = page.getByRole('region', { name: '凭据', exact: true });
+    await credentials.getByRole('button', { name: '添加凭据' }).click();
+    await credentials.getByLabel('凭据名称').fill('Local S3 credential');
+    await credentials.getByLabel('服务商或用途').fill('S3');
+    const firstCredentialField = credentials.locator('.credential-field-editor').nth(0);
+    await firstCredentialField.getByLabel('字段键').fill('accessKeyId');
+    await firstCredentialField.getByLabel('显示名称').fill('Access key ID');
+    await firstCredentialField.getByLabel('字段值').fill('fixture-access');
+    await firstCredentialField.getByLabel('允许复制').check();
+    await credentials.getByRole('button', { name: '添加字段' }).click();
+    const secondCredentialField = credentials.locator('.credential-field-editor').nth(1);
+    await secondCredentialField.getByLabel('字段键').fill('secretAccessKey');
+    await secondCredentialField.getByLabel('显示名称').fill('Secret access key');
+    await secondCredentialField.getByLabel('字段值').fill('fixture-secret');
+    await credentials.getByRole('button', { name: '保存', exact: true }).click();
+    await expect(credentials.getByText('Local S3 credential', { exact: true })).toBeVisible();
+    await expect(credentials.getByRole('button', { name: '复制 Secret access key' })).toHaveCount(
+      0,
+    );
+    await expect(credentials.getByText('fixture-secret', { exact: true })).toHaveCount(0);
+    await credentials.getByRole('button', { name: '复制 Access key ID' }).click();
+    await expect(credentials.getByRole('status')).toContainText('30 秒后尝试清理');
+    await expect(credentials.getByText('fixture-access', { exact: true })).toHaveCount(0);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('fixture-access');
+    await page.clock.fastForward(30_000);
+    await expect(credentials.getByRole('status')).toContainText('已从当前剪贴板清理');
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('');
+    await credentials.getByRole('button', { name: '查看 Secret access key' }).click();
+    await expect(credentials.getByText('fixture-secret', { exact: true })).toBeVisible();
+    await page.getByRole('button', { name: '存储', exact: true }).click();
+    await page.getByRole('button', { name: '凭据', exact: true }).click();
+    await expect(credentials.getByText('fixture-secret', { exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: '存储', exact: true }).click();
     await dialog.getByRole('button', { name: '添加存储桶' }).click();
     await dialog.getByLabel('资源名称').fill('Local S3 fixture');
     await dialog.getByRole('heading', { name: '存储', exact: true }).click();
@@ -63,8 +109,7 @@ test('whiteboard resources reach the managed process and CLI summaries omit cred
     await expect(dialog.getByLabel('资源名称')).toHaveValue('Local S3 fixture');
     await dialog.getByLabel('S3 端点').fill(endpoint);
     await dialog.getByLabel('桶名').fill('dev-attachments');
-    await dialog.getByLabel('访问密钥 ID', { exact: true }).fill('fixture-access');
-    await dialog.getByLabel('访问密钥', { exact: true }).fill('fixture-secret');
+    await dialog.getByLabel('凭据来源').selectOption({ label: 'Local S3 credential' });
     await dialog.getByRole('button', { name: '保存', exact: true }).click();
     await dialog.getByRole('button', { name: '测试 Local S3 fixture 连接' }).click();
     await expect(dialog.getByRole('status')).toContainText('连接检查通过');
@@ -104,6 +149,14 @@ test('whiteboard resources reach the managed process and CLI summaries omit cred
         { purpose: '开发附件', variables: expect.arrayContaining(['MEWIKI_SERVER_S3_BUCKET']) },
       ],
       resources: [{ hasCredentials: true, check: { ok: true } }],
+      credentials: [
+        {
+          name: 'Local S3 credential',
+          fields: expect.arrayContaining([
+            expect.objectContaining({ key: 'secretAccessKey', copyAllowed: false }),
+          ]),
+        },
+      ],
     });
     expect(summary.stdout).not.toMatch(/fixture-access|fixture-secret|encrypted/);
     expect(await readFile(path.join(directory, 'development-resources.json'), 'utf8')).not.toMatch(

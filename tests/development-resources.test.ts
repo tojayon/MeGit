@@ -58,3 +58,116 @@ it('switches a repository binding independently and keeps credentials out of sum
     await example.cleanup();
   }
 });
+
+it('encrypts credential fields, reveals only an explicitly requested field and resolves bucket references', async () => {
+  const example = await fixture();
+  try {
+    const protection = vi.fn(async (value: string) =>
+      Buffer.from(value, 'base64').reverse().toString('base64'),
+    );
+    const resources = new DevelopmentResources(example.root, protection);
+    const created = await resources.saveCredential('initial', {
+      name: 'Development account',
+      provider: 'MeAccount',
+      fields: [
+        {
+          id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+          key: 'accessKeyId',
+          label: 'Access key',
+          type: 'text',
+          sensitive: false,
+          copyAllowed: true,
+          value: 'fixture-access',
+        },
+        {
+          id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+          key: 'secretAccessKey',
+          label: 'Secret key',
+          type: 'password',
+          sensitive: true,
+          copyAllowed: true,
+          value: 'fixture-secret',
+        },
+        {
+          id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+          key: 'blocked',
+          label: 'Blocked',
+          type: 'password',
+          sensitive: true,
+          copyAllowed: false,
+          value: 'never-copy',
+        },
+      ],
+    });
+    const summary = await resources.describe();
+    expect(summary.credentials).toMatchObject([
+      {
+        id: created.id,
+        fields: [
+          {
+            id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+            hasValue: true,
+            sensitive: false,
+            copyAllowed: true,
+          },
+          {
+            id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+            hasValue: true,
+            sensitive: true,
+            copyAllowed: true,
+          },
+          {
+            id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+            hasValue: true,
+            sensitive: true,
+            copyAllowed: false,
+          },
+        ],
+      },
+    ]);
+    expect(JSON.stringify(summary)).not.toMatch(/fixture-access|fixture-secret/);
+    expect(
+      await resources.revealCredentialField(
+        summary.revision,
+        created.id,
+        'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      ),
+    ).toMatchObject({ value: 'fixture-secret', copyAllowed: true });
+    await expect(
+      resources.revealCredentialField(
+        summary.revision,
+        created.id,
+        'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
+        'copy',
+      ),
+    ).rejects.toMatchObject({ code: 'developmentResourcesCopyDenied' });
+
+    const bucket = await resources.save(summary.revision, {
+      name: 'Development bucket',
+      endpoint: 'https://storage.example.test',
+      region: 'us-east-1',
+      bucket: 'wiki-dev',
+      prefix: '',
+      forcePathStyle: false,
+      credentialRef: {
+        resourceId: created.id,
+        accessKeyFieldId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        secretKeyFieldId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      },
+    });
+    await resources.bind(example.repo, bucket.revision, [
+      {
+        resourceId: bucket.id,
+        purpose: 'Attachments',
+        variablePrefix: 'MEWIKI_SERVER_S3',
+      },
+    ]);
+    expect(await resources.environment(example.repo)).toMatchObject({
+      MEWIKI_SERVER_S3_ACCESS_KEY_ID: 'fixture-access',
+      MEWIKI_SERVER_S3_SECRET_ACCESS_KEY: 'fixture-secret',
+    });
+    expect(protection).toHaveBeenCalled();
+  } finally {
+    await example.cleanup();
+  }
+});

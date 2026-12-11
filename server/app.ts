@@ -310,12 +310,33 @@ export function createApp(options: { dataDirectory: string }) {
   app.get('/api/repositories/:id/development-resources', async (req, res) => {
     res.json(await resources.describe((await editableRepository(req.params.id)).path));
   });
-  async function updateDevelopmentResources(body: { action?: unknown; revision?: unknown; resource?: unknown; bindings?: unknown; id?: unknown } | undefined, root?: string) {
+  async function updateDevelopmentResources(
+    body:
+      | {
+          action?: unknown;
+          revision?: unknown;
+          resource?: unknown;
+          credential?: unknown;
+          bindings?: unknown;
+          id?: unknown;
+          fieldId?: unknown;
+          purpose?: unknown;
+        }
+      | undefined,
+    root?: string,
+  ) {
     if (process.platform !== 'win32') throw new AppError('developmentResourcesStorage', 503);
     if (body?.action === 'save') await resources.save(body.revision, body.resource);
-    else if (body?.action === 'bind' && root) await resources.bind(root, body.revision, body.bindings);
+    else if (body?.action === 'bind' && root)
+      await resources.bind(root, body.revision, body.bindings);
     else if (body?.action === 'test') await resources.test(body.revision, body.id);
     else if (body?.action === 'remove') await resources.remove(body.revision, body.id);
+    else if (body?.action === 'credential-save')
+      await resources.saveCredential(body.revision, body.credential);
+    else if (body?.action === 'credential-remove')
+      await resources.removeCredential(body.revision, body.id);
+    else if (body?.action === 'credential-reveal')
+      return resources.revealCredentialField(body.revision, body.id, body.fieldId, body.purpose);
     else throw new AppError('developmentResourcesInvalid');
     return resources.describe(root);
   }
