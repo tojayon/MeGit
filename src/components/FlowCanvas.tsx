@@ -4,6 +4,8 @@ import { LocalServiceCardControls } from './LocalServiceCardControls';
 import { LocalBuildCardButton } from './LocalBuildCardButton';
 import { LocalServiceDialog } from './LocalServiceDialog';
 import { DevelopmentResourcesButton } from './DevelopmentResourcesPage';
+import { DevelopmentResourceCard, type ResourceCardSummary } from './DevelopmentResourceCard';
+import type { CredentialResource, DevelopmentResourceReference, DevelopmentResourceView } from '../../shared/development-resources';
 import { useLocalServiceCards } from '../lib/use-local-service-cards';
 import type { LocalServiceAction, LocalServiceCardState } from '../../shared/local-service';
 import { useRepositoryActions } from '../lib/use-repository-actions';
@@ -94,6 +96,8 @@ import {
   groupBounds,
   visibleRelations,
   arrangeSelection,
+  canvasElements,
+  RESOURCE_CARD_SIZE,
   selectedNodeIds,
   selectionUnits,
   moveSelection,
@@ -150,7 +154,15 @@ type GroupNode = Node<
   'group'
 >;
 type NoteNode = Node<{ note: FlowNote; connected: boolean; onOpen: (id: string) => void }, 'note'>;
-type CanvasNode = RepoNode | GroupNode | NoteNode;
+type ResourceNode = Node<{
+  summary: ResourceCardSummary;
+  onOpen: () => void;
+  onToggle: () => void;
+  expanded: boolean;
+  credential?: CredentialResource;
+  revision?: string;
+}, 'resource'>;
+type CanvasNode = RepoNode | GroupNode | NoteNode | ResourceNode;
 type CanvasEdge = RelationEdge | ProcessEdgeType;
 const positions = {
   top: Position.Top,
@@ -353,11 +365,19 @@ const AnnotationNode = memo(function AnnotationNode({ data, selected }: NodeProp
   );
 });
 
-const nodeTypes = { repository: RepositoryNode, group: RepositoryGroup, note: AnnotationNode };
+function ResourceNodeView({ data, selected }: NodeProps<ResourceNode>) {
+  return <DevelopmentResourceCard {...data} selected={selected} />;
+}
+
+const nodeTypes = { repository: RepositoryNode, group: RepositoryGroup, note: AnnotationNode, resource: ResourceNodeView };
 const edgeTypes = { relation: RepositoryRelationEdge, process: ProcessEdge };
 
 function CanvasContents({
   board,
+  cardResources,
+  cardResourcesFailed,
+  resourceCardsActive,
+  onOpenResourceCard,
   repositories,
   snapshot,
   selectedRepo,
@@ -396,6 +416,10 @@ function CanvasContents({
   onGroupSelection,
 }: {
   board: Board;
+  cardResources?: DevelopmentResourceView;
+  cardResourcesFailed?: boolean;
+  resourceCardsActive: boolean;
+  onOpenResourceCard: (reference: DevelopmentResourceReference) => void;
   repositories: Repository[];
   snapshot: Snapshot | null;
   selectedRepo: string | null;
@@ -439,6 +463,13 @@ function CanvasContents({
 }) {
   const { t } = useTranslation();
   const { preferences } = usePreferences();
+  const [expandedResource, setExpandedResource] = useState<string | null>(null);
+  if (expandedResource && (!resourceCardsActive || !board.resourceCards?.some((card) => card.id === expandedResource)))
+    setExpandedResource(null);
+  function toggleResource(id: string) {
+    setExpandedResource((current) => current === id ? null : id);
+    onSelection([id]);
+  }
   const localServices = useLocalServiceCards(
     board.id,
     board.nodes.some((node) => !node.ref),
@@ -466,10 +497,12 @@ function CanvasContents({
   const [positionDraft, setPositionDraft] = useState<{
     nodes: Board['nodes'];
     notes: Board['notes'];
+    resourceCards: Board['resourceCards'];
     values: Record<string, Point>;
-  }>({ nodes: board.nodes, notes: board.notes, values: {} });
+  }>({ nodes: board.nodes, notes: board.notes, resourceCards: board.resourceCards, values: {} });
   const localPositions =
-    positionDraft.nodes === board.nodes && positionDraft.notes === board.notes
+    positionDraft.nodes === board.nodes && positionDraft.notes === board.notes &&
+    positionDraft.resourceCards === board.resourceCards
       ? positionDraft.values
       : {};
   const setPositions = useCallback(
@@ -477,11 +510,13 @@ function CanvasContents({
       setPositionDraft((current) => ({
         nodes: board.nodes,
         notes: board.notes,
+        resourceCards: board.resourceCards,
         values: recipe(
-          current.nodes === board.nodes && current.notes === board.notes ? current.values : {},
+          current.nodes === board.nodes && current.notes === board.notes &&
+          current.resourceCards === board.resourceCards ? current.values : {},
         ),
       })),
-    [board.nodes, board.notes],
+    [board.nodes, board.notes, board.resourceCards],
   );
   const [tool, setTool] = useViewState<'select' | 'pan'>(
     viewKey(board.id, 'canvas-tool'),
@@ -542,7 +577,8 @@ function CanvasContents({
     shift: boolean;
     axis: keyof Point | null;
   } | null>(null);
-  const previousCount = useRef(board.nodes.length + (board.notes?.length || 0));
+  const elementCount = board.nodes.length + (board.notes?.length ?? 0) + (board.resourceCards?.length ?? 0);
+  const previousCount = useRef(elementCount);
   const positioned = board.nodes.map((n) => ({
     ...n,
     position: localPositions[n.id] || n.position,
@@ -551,7 +587,11 @@ function CanvasContents({
     ...n,
     position: localPositions[n.id] || n.position,
   }));
-  const positionedBoard = { ...board, nodes: positioned, notes: positionedNotes };
+  const positionedCards = (board.resourceCards ?? []).map((card) => ({
+    ...card,
+    position: localPositions[card.id] ?? card.position,
+  }));
+  const positionedBoard = { ...board, nodes: positioned, notes: positionedNotes, resourceCards: positionedCards };
   const hasFlowchart =
     positionedNotes.some((note) => note.kind && note.kind !== 'note') ||
     Boolean(board.connections?.length);
@@ -736,6 +776,46 @@ function CanvasContents({
           onOpen: onSelectNote,
         },
       })),
+    ...positionedCards
+      .filter(({ id }) => !focusIds || focusIds.has(id))
+      .map((card): ResourceNode => {
+        const bucket = card.category === 'storage' ? cardResources?.resources.find(({ id }) => id === card.resourceId) : undefined;
+        const credential = card.category === 'credentials' ? cardResources?.credentials.find(({ id }) => id === card.resourceId) : undefined;
+        const expanded = resourceCardsActive && expandedResource === card.id;
+        const categoryLabel = t(card.category === 'storage' ? 'developmentResources.bucketCard' : 'developmentResources.credentialCard');
+        const summary: ResourceCardSummary = {
+          category: card.category,
+          title: bucket?.name ?? credential?.name ?? categoryLabel,
+          detail: bucket ? [bucket.bucket, bucket.region].filter(Boolean).join(' · ') : credential?.provider,
+          status: bucket
+            ? t(bucket.check ? (bucket.check.ok ? 'developmentResources.checkPassed' : 'developmentResources.checkFailed') : 'developmentResources.bucketCard')
+            : credential
+              ? t('developmentResources.cardFields', { count: credential.fields.length })
+              : t(cardResourcesFailed ? 'developmentResources.cardLoadError' : cardResources ? 'developmentResources.missingCard' : 'developmentResources.cardLoading'),
+        };
+        return {
+          id: card.id,
+          type: 'resource',
+          position: card.position,
+          measured: dimensions[card.id],
+          zIndex: expanded ? 20 : 2,
+          selected: selectedIds.includes(card.id),
+          connectable: false,
+          domAttributes: { 'aria-roledescription': categoryLabel },
+          ariaLabel: summary.title,
+          data: {
+            summary,
+            expanded,
+            credential,
+            revision: cardResources?.revision,
+            onToggle: () => toggleResource(card.id),
+            onOpen: () => {
+              setExpandedResource(null);
+              onOpenResourceCard(card);
+            },
+          },
+        };
+      }),
   ];
   const parallel = new Map<string, string[]>();
   for (const e of visible) {
@@ -886,14 +966,14 @@ function CanvasContents({
     updateNodeInternals,
   ]);
   useEffect(() => {
-    const count = board.nodes.length + (board.notes?.length || 0);
+    const count = elementCount;
     if (!zoomLocked && count && (previousCount.current !== count || !board.viewport)) {
       const frame = requestAnimationFrame(() => void fitView({ padding: 0.22, maxZoom: 1 }));
       previousCount.current = count;
       return () => cancelAnimationFrame(frame);
     }
     previousCount.current = count;
-  }, [board.nodes.length, board.notes?.length, board.viewport, fitView, zoomLocked]);
+  }, [elementCount, board.viewport, fitView, zoomLocked]);
   useEffect(() => {
     if (lastFocus.current === focus) return;
     lastFocus.current = focus;
@@ -955,7 +1035,7 @@ function CanvasContents({
           const next = { ...current };
           for (const change of moved) {
             if (change.type !== 'position' || !change.position) continue;
-            if ([...board.nodes, ...(board.notes || [])].some((n) => n.id === change.id)) {
+            if (canvasElements(board).some((n) => n.id === change.id)) {
               next[change.id] = {
                 x: Math.max(-100000, Math.min(100000, change.position.x)),
                 y: Math.max(-100000, Math.min(100000, change.position.y)),
@@ -966,10 +1046,7 @@ function CanvasContents({
         });
     },
     [
-      board.nodes,
-      board.notes,
-      board.groups,
-      board.layoutLocked,
+      board,
       flowStore,
       onSelection,
       selectedIds,
@@ -1141,7 +1218,7 @@ function CanvasContents({
       const scene: ExportScene = {
         title: board.name,
         nodes: nodes.map((node) => {
-          const fallback = node.type === 'note' ? noteSize(node.data.note) : REPOSITORY_SIZE;
+          const fallback = node.type === 'resource' ? RESOURCE_CARD_SIZE : node.type === 'note' ? noteSize(node.data.note) : REPOSITORY_SIZE;
           const base = {
             id: node.id,
             position: node.position,
@@ -1180,6 +1257,8 @@ function CanvasContents({
               ],
               shape: node.data.note.kind,
             };
+          if (node.type === 'resource')
+            return { ...base, kind: 'resource', title: node.data.summary.title, subtitle: node.data.summary.category, lines: [] };
           const state = node.data.state;
           const conflicts = state?.files.filter((f) => f.conflicted).length || 0;
           const reference = node.data.ref;
@@ -1328,6 +1407,7 @@ function CanvasContents({
           event.target instanceof HTMLElement &&
           event.target.closest('.react-flow')
         ) {
+          setExpandedResource(null);
           onClear();
         }
         if (
@@ -1344,13 +1424,15 @@ function CanvasContents({
         const node = board.nodes.find((n) => n.id === nodeId);
         const group = groups.find((g) => g.id === nodeId);
         const note = board.notes?.find((n) => n.id === nodeId);
-        if (!node && !group && !note && !selectionRect) return;
+        const resource = board.resourceCards?.find((n) => n.id === nodeId);
+        if (!node && !group && !note && !resource && !selectionRect) return;
         if (event.key === 'Enter') {
           event.preventDefault();
           event.stopPropagation();
           if (group) onSelectGroup(group.id);
           else if (node) onSelectRepo(node.id);
           else if (note) onSelectNote(note.id);
+          else if (resource) toggleResource(resource.id);
           return;
         }
         const direction = {
@@ -1464,7 +1546,10 @@ function CanvasContents({
         onMoveEnd={(_e, viewport) => {
           onViewport(viewport);
         }}
-        onPaneClick={onClear}
+        onPaneClick={() => {
+          setExpandedResource(null);
+          onClear();
+        }}
         onSelectionStart={() => {
           pendingSelectionIds.current = new Set();
           selectionPublished.current = false;
@@ -1554,7 +1639,7 @@ function CanvasContents({
           </g>
         </svg>
       )}
-      {board.nodes.length === 0 && !board.notes?.length && (
+      {elementCount === 0 && (
         <div className="empty-canvas">
           <div className="empty-illustration">
             <span className="empty-mini-node">

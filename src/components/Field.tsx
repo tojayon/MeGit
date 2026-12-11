@@ -1,14 +1,16 @@
-import { cloneElement, useId, type AriaAttributes, type ReactElement } from 'react';
+import { cloneElement, useId, type AriaAttributes, type ReactElement, type ReactNode } from 'react';
 
 type ControlProps = Pick<AriaAttributes, 'aria-invalid' | 'aria-describedby'> & { id?: string };
 
 export function Field({
   label,
+  labelAction,
   hint,
   error,
   children,
 }: {
   label: string;
+  labelAction?: ReactNode;
   hint?: string;
   error?: string;
   children: ReactElement<ControlProps>;
@@ -23,7 +25,14 @@ export function Field({
       .join(' ') || undefined;
   return (
     <div className="field">
-      <label htmlFor={id}>{label}</label>
+      {labelAction ? (
+        <div className="field-label-row">
+          <label htmlFor={id}>{label}</label>
+          {labelAction}
+        </div>
+      ) : (
+        <label htmlFor={id}>{label}</label>
+      )}
       {cloneElement(children, {
         id,
         'aria-invalid': error ? true : undefined,

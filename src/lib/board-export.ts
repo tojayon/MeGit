@@ -4,7 +4,7 @@ import type { FlowNote } from '../../shared/types';
 type Tone = 'success' | 'warning' | 'danger';
 type ExportNode = {
   id: string;
-  kind: 'repository' | 'group' | 'note';
+  kind: 'repository' | 'group' | 'note' | 'resource';
   position: Point;
   width: number;
   height: number;
@@ -159,6 +159,12 @@ export function boardSvg(scene: ExportScene, colors: ExportColors) {
     .filter((n) => n.kind !== 'group')
     .map((n) => {
       const { x, y } = n.position;
+      if (n.kind === 'resource') {
+        const glyph = n.subtitle === 'storage'
+          ? '<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>'
+          : '<path d="M14 11a5 5 0 1 0-3-3l-8 8v5h5v-3h3v-3z"/><circle cx="17" cy="6" r="1"/>';
+        return `<g><title>${xml(n.title)}</title>${rect(x, y, n.width, n.height)}<g transform="translate(${round(x + n.width / 2 - 12)} ${round(y + n.height / 2 - 12)})" fill="none" stroke="${xml(colors.text)}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">${glyph}</g></g>`;
+      }
       if (n.shape && n.shape !== 'note') {
         const isDecision = n.shape === 'decision';
         const shape = isDecision

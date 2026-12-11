@@ -1,5 +1,6 @@
 import type { ErrorInfo, IntegrationMessage } from './messages.js';
 import type { RepositoryShortcut } from './repository-files.js';
+import type { DevelopmentResourceReference } from './development-resources.js';
 export type RelationKind = 'integration' | 'dependency' | 'delivery';
 export type PortSide = 'top' | 'right' | 'bottom' | 'left';
 export type EdgeRouting = 'smoothstep' | 'step' | 'bezier' | 'straight';
@@ -44,6 +45,10 @@ export interface FlowConnection {
   targetPort?: PortSide;
   waypoints?: { x: number; y: number }[];
 }
+export interface FlowResourceCard extends DevelopmentResourceReference {
+  id: string;
+  position: FlowNode['position'];
+}
 export interface FlowEdge {
   id: string;
   source: string;
@@ -73,6 +78,7 @@ export interface Board {
   edges: FlowEdge[];
   groups?: FlowGroup[];
   notes?: FlowNote[];
+  resourceCards?: FlowResourceCard[];
   connections?: FlowConnection[];
   layoutLocked?: boolean;
   viewport?: { x: number; y: number; zoom: number };

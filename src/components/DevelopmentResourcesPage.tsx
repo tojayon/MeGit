@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  ArrowUpRight,
   Clipboard,
   Database,
   Eye,
@@ -15,6 +16,7 @@ import {
   FlaskConical,
   Pencil,
   Plus,
+  SquarePlus,
   Save,
   Trash2,
 } from 'lucide-react';
@@ -25,12 +27,14 @@ import type {
   CredentialField,
   CredentialResource,
   DevelopmentResourceView,
+  DevelopmentResourceReference,
   ResourceBinding,
 } from '../../shared/development-resources';
+import type { FlowResourceCard } from '../../shared/types';
 import { request } from '../lib/api';
 import { formatError } from '../lib/messages';
 import { Button } from './Button';
-import { Field } from './Field';
+import { DevelopmentResourceHelp, ResourceField } from './DevelopmentResourceHelp';
 import { IconButton } from './IconButton';
 import { copyTextWithExpiry } from '../lib/temporary-clipboard';
 
@@ -91,12 +95,20 @@ export function DevelopmentResourcesPage({
   active = true,
   navigation,
   example,
+  targetId,
+  onAddCard,
+  resourceCards,
+  addBlocked,
 }: {
   repository?: { id: string; name: string };
   category?: 'storage' | 'credentials';
   active?: boolean;
   navigation?: ReactNode;
   example?: DevelopmentResourceView;
+  targetId?: string;
+  onAddCard?: (reference: DevelopmentResourceReference) => void;
+  resourceCards?: FlowResourceCard[];
+  addBlocked?: 'locked' | 'full';
 }) {
   const { t, i18n } = useTranslation();
   const endpoint = repository
@@ -106,6 +118,7 @@ export function DevelopmentResourcesPage({
   const [view, setView] = useState(example);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const targetRow = useRef<HTMLLIElement>(null);
   const [draft, setDraft] = useState<Draft>();
   const [credentialDraft, setCredentialDraft] = useState<CredentialDraft>();
   const [binding, setBinding] = useState<ResourceBinding>();
@@ -124,6 +137,28 @@ export function DevelopmentResourcesPage({
   const configuredCredential = !!draft?.credentialRef || hasInlineCredential;
   const viewOnly = !!example || !view?.available;
   const editing = !!draft || !!binding || !!credentialDraft;
+
+  useEffect(() => {
+    if (active && targetId && !editing)
+      targetRow.current?.scrollIntoView({ block: 'nearest' });
+  }, [active, editing, targetId, view]);
+
+  function cardAction(item: { id: string; name: string }) {
+    if (!onAddCard) return null;
+    const existing = resourceCards?.some(
+      (card) => card.category === category && card.resourceId === item.id,
+    );
+    return (
+      <IconButton
+        label={t(existing ? 'developmentResources.showCard' : 'developmentResources.addCard', { name: item.name })}
+        help={!existing && addBlocked ? t(addBlocked === 'locked' ? 'developmentResources.cardLocked' : 'developmentResources.cardFull') : undefined}
+        disabled={!existing && !!addBlocked}
+        onClick={() => onAddCard({ category, resourceId: item.id })}
+      >
+        {existing ? <ArrowUpRight size={15} /> : <SquarePlus size={15} />}
+      </IconButton>
+    );
+  }
 
   useEffect(() => {
     if (example || !active || editing || busy) return;
@@ -323,13 +358,16 @@ export function DevelopmentResourcesPage({
       hidden={!active}
     >
       <header className="development-resource-header">
-        <h2 id={`${formId}-title`}>
-          {t(
-            category === 'credentials'
-              ? 'developmentResources.credentials'
-              : 'developmentResources.storage',
-          )}
-        </h2>
+        <div className="field-label-row">
+          <h2 id={`${formId}-title`}>
+            {t(
+              category === 'credentials'
+                ? 'developmentResources.credentials'
+                : 'developmentResources.storage',
+            )}
+          </h2>
+          <DevelopmentResourceHelp topic={category === 'credentials' ? 'credentials' : 'storage'} />
+        </div>
         {navigation}
       </header>
       <form id={formId} className="dialog-body" onSubmit={submit}>
@@ -347,7 +385,7 @@ export function DevelopmentResourcesPage({
         {view && !view.available && <p role="status">{t('developmentResources.windowsOnly')}</p>}
         {category === 'credentials' && credentialDraft ? (
           <section className="development-resource-section credential-editor">
-            <Field label={t('developmentResources.credentialName')}>
+            <ResourceField topic="credentialName">
               <input
                 value={credentialDraft.name}
                 required
@@ -357,8 +395,8 @@ export function DevelopmentResourcesPage({
                   setCredentialDraft({ ...credentialDraft, name: event.target.value })
                 }
               />
-            </Field>
-            <Field label={t('developmentResources.provider')}>
+            </ResourceField>
+            <ResourceField topic="provider">
               <input
                 value={credentialDraft.provider}
                 maxLength={100}
@@ -367,11 +405,14 @@ export function DevelopmentResourcesPage({
                   setCredentialDraft({ ...credentialDraft, provider: event.target.value })
                 }
               />
-            </Field>
-            <h3>{t('developmentResources.fields')}</h3>
+            </ResourceField>
+            <div className="field-label-row">
+              <h3>{t('developmentResources.fields')}</h3>
+              <DevelopmentResourceHelp topic="fields" />
+            </div>
             {credentialDraft.fields.map((field, index) => (
               <div className="credential-field-editor" key={field.id}>
-                <Field label={t('developmentResources.fieldKey')}>
+                <ResourceField topic="fieldKey">
                   <input
                     value={field.key}
                     required
@@ -386,8 +427,8 @@ export function DevelopmentResourcesPage({
                       })
                     }
                   />
-                </Field>
-                <Field label={t('developmentResources.fieldLabel')}>
+                </ResourceField>
+                <ResourceField topic="fieldLabel">
                   <input
                     value={field.label}
                     required
@@ -402,8 +443,8 @@ export function DevelopmentResourcesPage({
                       })
                     }
                   />
-                </Field>
-                <Field label={t('developmentResources.fieldType')}>
+                </ResourceField>
+                <ResourceField topic="fieldType">
                   <select
                     value={field.type}
                     disabled={busy}
@@ -422,8 +463,9 @@ export function DevelopmentResourcesPage({
                     <option value="url">{t('developmentResources.urlType')}</option>
                     <option value="password">{t('developmentResources.passwordType')}</option>
                   </select>
-                </Field>
-                <Field
+                </ResourceField>
+                <ResourceField
+                  topic="value"
                   label={
                     field.hasValue
                       ? t('developmentResources.replaceValue')
@@ -447,37 +489,43 @@ export function DevelopmentResourcesPage({
                       })
                     }
                   />
-                </Field>
-                <label className="branch-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={field.sensitive}
-                    onChange={(event) =>
-                      setCredentialDraft({
-                        ...credentialDraft,
-                        fields: credentialDraft.fields.map((item, at) =>
-                          at === index ? { ...item, sensitive: event.target.checked } : item,
-                        ),
-                      })
-                    }
-                  />
-                  {t('developmentResources.sensitive')}
-                </label>
-                <label className="branch-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={field.copyAllowed}
-                    onChange={(event) =>
-                      setCredentialDraft({
-                        ...credentialDraft,
-                        fields: credentialDraft.fields.map((item, at) =>
-                          at === index ? { ...item, copyAllowed: event.target.checked } : item,
-                        ),
-                      })
-                    }
-                  />
-                  {t('developmentResources.allowCopy')}
-                </label>
+                </ResourceField>
+                <div className="field-label-row">
+                  <label className="branch-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={field.sensitive}
+                      onChange={(event) =>
+                        setCredentialDraft({
+                          ...credentialDraft,
+                          fields: credentialDraft.fields.map((item, at) =>
+                            at === index ? { ...item, sensitive: event.target.checked } : item,
+                          ),
+                        })
+                      }
+                    />
+                    {t('developmentResources.sensitive')}
+                  </label>
+                  <DevelopmentResourceHelp topic="sensitive" />
+                </div>
+                <div className="field-label-row">
+                  <label className="branch-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={field.copyAllowed}
+                      onChange={(event) =>
+                        setCredentialDraft({
+                          ...credentialDraft,
+                          fields: credentialDraft.fields.map((item, at) =>
+                            at === index ? { ...item, copyAllowed: event.target.checked } : item,
+                          ),
+                        })
+                      }
+                    />
+                    {t('developmentResources.allowCopy')}
+                  </label>
+                  <DevelopmentResourceHelp topic="allowCopy" />
+                </div>
                 <IconButton
                   label={t('developmentResources.removeField')}
                   disabled={
@@ -526,10 +574,13 @@ export function DevelopmentResourcesPage({
             )}
             <ul className="development-resource-list">
               {view?.credentials.map((credential) => (
-                <li className="credential-resource-row" key={credential.id}>
+                <li className="credential-resource-row" key={credential.id}
+                  ref={targetId === credential.id ? targetRow : undefined}
+                  data-resource-target={targetId === credential.id || undefined}>
                   <header>
                     <strong>{credential.name}</strong>
                     <span>{credential.provider}</span>
+                    {cardAction(credential)}
                     <IconButton
                       label={t('developmentResources.editCredential', { name: credential.name })}
                       disabled={busy}
@@ -615,25 +666,28 @@ export function DevelopmentResourcesPage({
         ) : draft ? (
           <>
             {(['name', 'endpoint', 'region', 'bucket', 'prefix'] as const).map((key) => (
-              <Field key={key} label={t(`developmentResources.${key}`)}>
+              <ResourceField key={key} topic={key}>
                 <input
                   value={draft[key]}
                   required={key !== 'prefix'}
                   disabled={busy}
                   onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
                 />
-              </Field>
+              </ResourceField>
             ))}
-            <label className="branch-checkbox">
-              <input
-                type="checkbox"
-                checked={draft.forcePathStyle}
-                disabled={busy}
-                onChange={(event) => setDraft({ ...draft, forcePathStyle: event.target.checked })}
-              />
-              {t('developmentResources.pathStyle')}
-            </label>
-            <Field label={t('developmentResources.credentialReference')}>
+            <div className="field-label-row">
+              <label className="branch-checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft.forcePathStyle}
+                  disabled={busy}
+                  onChange={(event) => setDraft({ ...draft, forcePathStyle: event.target.checked })}
+                />
+                {t('developmentResources.pathStyle')}
+              </label>
+              <DevelopmentResourceHelp topic="pathStyle" />
+            </div>
+            <ResourceField topic="credentialReference">
               <select
                 value={draft.credentialRef?.resourceId ?? ''}
                 disabled={busy}
@@ -669,16 +723,16 @@ export function DevelopmentResourcesPage({
                   </option>
                 ))}
               </select>
-            </Field>
+            </ResourceField>
             {selectedCredential &&
               draft.credentialRef &&
               (
                 [
-                  ['accessKeyFieldId', 'developmentResources.accessKeyField'],
-                  ['secretKeyFieldId', 'developmentResources.secretKeyField'],
+                  ['accessKeyFieldId', 'accessKeyField'],
+                  ['secretKeyFieldId', 'secretKeyField'],
                 ] as const
               ).map(([property, label]) => (
-                <Field key={property} label={t(label)}>
+                <ResourceField key={property} topic={label}>
                   <select
                     required
                     value={draft.credentialRef?.[property] ?? ''}
@@ -699,7 +753,7 @@ export function DevelopmentResourcesPage({
                         </option>
                       ))}
                   </select>
-                </Field>
+                </ResourceField>
               ))}
             {!view?.credentials.length && (
               <p className="muted">{t('developmentResources.emptyCredentials')}</p>
@@ -711,21 +765,24 @@ export function DevelopmentResourcesPage({
                     <li key={repo}>{repo}</li>
                   ))}
                 </ul>
-                <label className="branch-checkbox">
-                  <input
-                    type="checkbox"
-                    checked={confirmed}
-                    disabled={busy}
-                    onChange={(event) => setConfirmed(event.target.checked)}
-                  />
-                  {t('developmentResources.confirmShared')}
-                </label>
+                <div className="field-label-row">
+                  <label className="branch-checkbox">
+                    <input
+                      type="checkbox"
+                      checked={confirmed}
+                      disabled={busy}
+                      onChange={(event) => setConfirmed(event.target.checked)}
+                    />
+                    {t('developmentResources.confirmShared')}
+                  </label>
+                  <DevelopmentResourceHelp topic="confirmShared" />
+                </div>
               </div>
             )}
           </>
         ) : binding ? (
           <>
-            <Field label={t('developmentResources.purpose')}>
+            <ResourceField topic="purpose">
               <input
                 value={binding.purpose}
                 required
@@ -733,8 +790,8 @@ export function DevelopmentResourcesPage({
                 disabled={busy}
                 onChange={(event) => setBinding({ ...binding, purpose: event.target.value })}
               />
-            </Field>
-            <Field label={t('developmentResources.bucketResource')}>
+            </ResourceField>
+            <ResourceField topic="bucketResource">
               <select
                 required
                 value={binding.resourceId}
@@ -748,8 +805,8 @@ export function DevelopmentResourcesPage({
                   </option>
                 ))}
               </select>
-            </Field>
-            <Field label={t('developmentResources.variablePrefix')}>
+            </ResourceField>
+            <ResourceField topic="variablePrefix">
               <input
                 value={binding.variablePrefix}
                 required
@@ -757,7 +814,7 @@ export function DevelopmentResourcesPage({
                 disabled={busy}
                 onChange={(event) => setBinding({ ...binding, variablePrefix: event.target.value })}
               />
-            </Field>
+            </ResourceField>
           </>
         ) : (
           view?.available && (
@@ -821,7 +878,9 @@ export function DevelopmentResourcesPage({
                 <h3>{t('developmentResources.bucketResources')}</h3>
                 <ul className="development-resource-list">
                   {view.resources.map((item) => (
-                    <li key={item.id} className="development-resource-row">
+                    <li key={item.id} className="development-resource-row"
+                      ref={targetId === item.id ? targetRow : undefined}
+                      data-resource-target={targetId === item.id || undefined}>
                       <div>
                         <strong>{item.name}</strong>
                         <div>
@@ -851,6 +910,7 @@ export function DevelopmentResourcesPage({
                           </div>
                         )}
                       </div>
+                      {cardAction(item)}
                       <IconButton
                         label={t('developmentResources.test', { name: item.name })}
                         disabled={viewOnly || busy}

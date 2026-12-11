@@ -27,7 +27,8 @@ import type {
 } from '../shared/types';
 import { FlowConnectionDialog } from './components/FlowConnectionDialog';
 import { useWorkspace } from './lib/use-workspace';
-import { api } from './lib/api';
+import { api, request } from './lib/api';
+import type { DevelopmentResourceReference, DevelopmentResourceView } from '../shared/development-resources';
 import { createRefreshQueue } from './lib/refresh-queue';
 import { FlowCanvas } from './components/FlowCanvas';
 import { AddRepositoryDialog, Dialog, RelationDialog, TextDialog } from './components/Dialogs';
@@ -53,7 +54,7 @@ import { GroupDialog } from './components/GroupDialog';
 import { GroupPanel } from './components/GroupPanel';
 import { WorkflowSettingsDialog } from './components/WorkflowSettingsDialog';
 import { IconButton } from './components/IconButton';
-import { removeNode, saveGroup, reconnectedFlowConnection } from './lib/whiteboard';
+import { canvasElements, removeNode, resourceCardPosition, saveGroup, reconnectedFlowConnection } from './lib/whiteboard';
 import { NotePanel } from './components/NotePanel';
 import { Button } from './components/Button';
 import { InspectorDock } from './components/InspectorDock';
@@ -87,6 +88,7 @@ function updateDock(boardId: string, change: (state: typeof emptyDock) => typeof
 
 type Modal =
   | 'add'
+  | 'add-resource'
   | 'card-ref'
   | 'relation'
   | 'new-board'
@@ -159,13 +161,18 @@ export default function App() {
   const [sidebar, setSidebar] = useViewState('app.sidebar', false, isBoolean);
   const [resourcePage, setResourcePage] = useState<string | null>(null);
   const [visitedResources, setVisitedResources] = useState<string[]>([]);
+  const [resourceTarget, setResourceTarget] = useState<DevelopmentResourceReference>();
+  const [cardResources, setCardResources] = useState<DevelopmentResourceView>();
+  const [cardResourcesFailed, setCardResourcesFailed] = useState(false);
   function openResources(
     repository?: { id: string },
     category: 'storage' | 'credentials' = 'storage',
+    resourceId?: string,
   ) {
     const id = repository ? `repo:${repository.id}` : category;
     setVisitedResources((visited) => (visited.includes(id) ? visited : [...visited, id]));
     setResourcePage(id);
+    setResourceTarget(resourceId ? { category, resourceId } : undefined);
     setSidebar(false);
   }
   const [workflowHidden, setWorkflowHidden] = useViewState('app.workflow-hidden', false, isBoolean);
@@ -181,6 +188,22 @@ export default function App() {
   const savedRef = useRef(false);
   const refreshQueue = useRef<(() => Promise<void>) | null>(null);
   const board = workspace?.boards.find((b) => b.id === workspace.activeBoardId);
+  const hasResourceCards = Boolean(board?.resourceCards?.length);
+  const choosingResource = modal === 'add-resource';
+  useEffect(() => {
+    if ((!hasResourceCards && !choosingResource) || resourcePage !== null) return;
+    const controller = new AbortController();
+    void request<DevelopmentResourceView>('/development-resources', { signal: controller.signal })
+      .then((view) => {
+        if (controller.signal.aborted) return;
+        setCardResources(view);
+        setCardResourcesFailed(false);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setCardResourcesFailed(true);
+      });
+    return () => controller.abort();
+  }, [board?.id, hasResourceCards, choosingResource, resourcePage]);
   const [dock, setDock] = useViewState(board && dockKey(board.id), emptyDock, isInspectorState);
   useLayoutEffect(() => {
     const legacy = viewStorage.read('app.dock');
@@ -243,6 +266,7 @@ export default function App() {
         ...board.nodes.map((node) => node.id),
         ...(board.groups?.map((group) => group.id) ?? []),
         ...(board.notes?.map((note) => note.id) ?? []),
+        ...(board.resourceCards?.map((card) => card.id) ?? []),
       ]);
       if (selectedIds.some((id) => !validIds.has(id)))
         setSelectedIds(selectedIds.filter((id) => validIds.has(id)));
@@ -500,6 +524,28 @@ export default function App() {
     openDetails('repository', nodeId);
   }
 
+  function addResourceCard(reference: DevelopmentResourceReference) {
+    if (!board) return;
+    const existing = board.resourceCards?.find(
+      (card) => card.category === reference.category && card.resourceId === reference.resourceId,
+    );
+    const id = existing?.id ?? crypto.randomUUID();
+    if (!existing) {
+      if (board.layoutLocked || (board.resourceCards?.length ?? 0) >= 200) return;
+      update((draft) => {
+        const current = draft.boards.find((item) => item.id === board.id)!;
+        const position = resourceCardPosition(current);
+        (current.resourceCards ??= []).push({ ...reference, id, position });
+        delete current.viewport;
+      });
+    }
+    clearSelection();
+    setSelectedIds([id]);
+    reopenTab(board.id);
+    setWorkflowHidden(false);
+    setResourcePage(null);
+  }
+
   if (!workspace || !board)
     return (
       <div className="boot-screen">
@@ -547,7 +593,7 @@ export default function App() {
     const ids = new Set(selectedIds);
     update((draft) => {
       const current = draft.boards.find((item) => item.id === board!.id)!;
-      for (const node of [...current.nodes, ...(current.notes || [])])
+      for (const node of canvasElements(current))
         if (ids.has(node.id)) removeNode(current, node.id);
       current.groups = current.groups?.filter((group) => !ids.has(group.id));
       if (selectedEdge) current.edges = current.edges.filter((edge) => edge.id !== selectedEdge);
@@ -770,6 +816,10 @@ export default function App() {
               repository={repository}
               category={id === 'credentials' ? 'credentials' : 'storage'}
               active={resourcePage === id}
+              targetId={resourcePage === id ? resourceTarget?.resourceId : undefined}
+              resourceCards={board.resourceCards}
+              addBlocked={board.layoutLocked ? 'locked' : (board.resourceCards?.length ?? 0) >= 200 ? 'full' : undefined}
+              onAddCard={addResourceCard}
               navigation={
                 <Button size="compact" onClick={() => setResourcePage(null)}>
                   {t('developmentResources.back')}
@@ -901,6 +951,10 @@ export default function App() {
                 }}
                 onSelectRepo={(id) => openRepo(id, undefined, true)}
                 onOpenResources={openResources}
+                cardResources={cardResources}
+                cardResourcesFailed={cardResourcesFailed}
+                resourceCardsActive={resourcePage === null && !boardClosed && !workflowHidden}
+                onOpenResourceCard={({ category, resourceId }) => openResources(undefined, category, resourceId)}
                 onWorktree={(id) => openRepo(id, undefined, true, true)}
                 onSelectEdge={openEdge}
                 onSelectConnection={(id) => {
@@ -1017,7 +1071,7 @@ export default function App() {
                   update((draft) => {
                     const current = draft.boards.find((b) => b.id === board.id)!;
                     if (current.layoutLocked) return;
-                    for (const node of [...current.nodes, ...(current.notes || [])])
+                    for (const node of canvasElements(current))
                       if (positions[node.id]) node.position = positions[node.id];
                   })
                 }
@@ -1152,7 +1206,7 @@ export default function App() {
                 (board.connections?.length ?? 0) + diagram.edges.length > 600
               )
                 return false;
-              const occupied = [...board.nodes, ...(board.notes ?? [])];
+                const occupied = canvasElements(board);
               const bottom = Math.max(-220, ...occupied.map((node) => node.position.y));
               const start = bottom + 300;
               if (start + diagram.nodes.length * 160 > 100000) return false;
@@ -1279,6 +1333,14 @@ export default function App() {
         <AddRepositoryDialog
           existing={workspace.repositories}
           onAdd={addRepository}
+          resourceAction={
+            <Button size="compact" onClick={() => {
+              setCardResourcesFailed(false);
+              setModal('add-resource');
+            }}>
+              {t('developmentResources.addToBoard')}
+            </Button>
+          }
           onChooseCard={(repo, state, displayName) => {
             if (board.nodes.some((node) => node.repoId === repo.id))
               setNewCard({ repo, state, displayName });
@@ -1286,6 +1348,39 @@ export default function App() {
           }}
           onClose={() => setModal(null)}
         />
+      )}
+      {modal === 'add-resource' && (
+        <Dialog title={t('developmentResources.addToBoard')} onClose={() => setModal(null)}>
+          <div className="resource-picker">
+            {cardResourcesFailed && <p role="alert">{t('developmentResources.cardLoadError')}</p>}
+            {!cardResources && !cardResourcesFailed && <p role="status">{t('developmentResources.cardLoading')}</p>}
+            {cardResources && (['storage', 'credentials'] as const).map((category) => {
+              const items = category === 'storage' ? cardResources.resources : cardResources.credentials;
+              return (
+                <section key={category}>
+                  <h3>{t(category === 'storage' ? 'developmentResources.bucketResources' : 'developmentResources.credentials')}</h3>
+                  {items.length === 0 && <p className="muted">{t('developmentResources.noCardsToAdd')}</p>}
+                  {items.map((item) => {
+                    const existing = board.resourceCards?.some(
+                      (card) => card.category === category && card.resourceId === item.id,
+                    );
+                    return (
+                      <Button key={item.id} disabled={existing || board.layoutLocked || (board.resourceCards?.length ?? 0) >= 200 || saveStatus === 'failed'}
+                        onClick={() => {
+                          addResourceCard({ category, resourceId: item.id });
+                          setModal(null);
+                        }}>
+                        {item.name}{existing && <span className="muted">{t('developmentResources.cardOnBoard')}</span>}
+                      </Button>
+                    );
+                  })}
+                </section>
+              );
+            })}
+            {board.layoutLocked && <p>{t('developmentResources.cardLocked')}</p>}
+            {(board.resourceCards?.length ?? 0) >= 200 && <p>{t('developmentResources.cardFull')}</p>}
+          </div>
+        </Dialog>
       )}
       {newCard && (
         <CardRefDialog

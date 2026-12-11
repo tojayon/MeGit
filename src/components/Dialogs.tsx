@@ -155,6 +155,7 @@ export function AddRepositoryDialog({
   repo,
   onArchive,
   onRemove,
+  resourceAction,
 }: {
   existing: Repository[];
   onAdd: (repo: Repository) => void;
@@ -168,6 +169,7 @@ export function AddRepositoryDialog({
   repo?: Repository;
   onArchive?: () => void;
   onRemove?: () => void;
+  resourceAction?: ReactNode;
 }) {
   const { t } = useTranslation();
   const [path, setPath] = useState(repo?.path ?? '');
@@ -184,6 +186,7 @@ export function AddRepositoryDialog({
       }
       onClose={onClose}
       busy={busy}
+      headerActions={resourceAction}
     >
       <form
         aria-busy={busy || undefined}

@@ -2,10 +2,10 @@ import type { Board, Workspace } from '../../shared/types';
 
 type Content = Pick<
   Board,
-  'name' | 'description' | 'nodes' | 'edges' | 'groups' | 'notes' | 'connections'
+  'name' | 'description' | 'nodes' | 'edges' | 'groups' | 'notes' | 'connections' | 'resourceCards'
 >;
-const content = ({ name, description, nodes, edges, groups, notes, connections }: Board): Content =>
-  structuredClone({ name, description, nodes, edges, groups, notes, connections });
+const content = ({ name, description, nodes, edges, groups, notes, connections, resourceCards }: Board): Content =>
+  structuredClone({ name, description, nodes, edges, groups, notes, connections, resourceCards });
 
 // Only board content is replayed. Revision, repository registrations and Git state stay live.
 export class BoardHistory {

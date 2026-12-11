@@ -3,8 +3,8 @@ import {
   groupBounds,
   selectedNodeIds,
   selectionUnits,
-  noteSize,
-  REPOSITORY_SIZE,
+  canvasElements,
+  canvasElementSize,
   type Point,
   type Size,
 } from './whiteboard';
@@ -57,7 +57,7 @@ export function createSnapScene(
       ...groupBounds(group, board.nodes, dimensions),
       ...(group.collapsed ? { width: 300, height: 100 } : {}),
     })),
-    ...[...board.nodes, ...(board.notes || [])]
+    ...canvasElements(board)
       .filter(
         (node) =>
           !movingIds.has(node.id) && !hidden.has(node.id) && (!visible || visible.has(node.id)),
@@ -66,10 +66,10 @@ export function createSnapScene(
         id: node.id,
         spacing: !fixedGroups.some((group) => group.nodeIds.includes(node.id)),
         ...node.position,
-        ...(dimensions[node.id] || ('repoId' in node ? REPOSITORY_SIZE : noteSize(node))),
+        ...(dimensions[node.id] || canvasElementSize(node)),
       })),
   ].sort((a, b) => a.id.localeCompare(b.id));
-  const members = [...board.nodes, ...(board.notes || [])].filter((node) => movingIds.has(node.id));
+  const members = canvasElements(board).filter((node) => movingIds.has(node.id));
   return {
     moving,
     targets,

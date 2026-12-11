@@ -1,3 +1,8 @@
+export type DevelopmentResourceReference = {
+  category: 'storage' | 'credentials';
+  resourceId: string;
+};
+
 export interface BucketConfiguration {
   name: string;
   endpoint: string;

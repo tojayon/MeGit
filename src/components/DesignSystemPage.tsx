@@ -48,6 +48,7 @@ import { RelationPanelExample } from './RelationPanelExample';
 import { CommitComposer } from './CommitComposer';
 import { RepositorySyncButtons } from './RepositorySyncButtons';
 import { RepositoryCardExample } from './RepositoryCardExample';
+import { DevelopmentResourceCard } from './DevelopmentResourceCard';
 import { AssistantExample } from './AssistantExample';
 import { AssistantProjectExample } from './AssistantProject';
 import { AssistantGuidanceExample } from './AssistantGuidanceExample';
@@ -693,6 +694,7 @@ export function DesignSystemPage() {
   const [invalid, setInvalid] = useState(false);
   const [verified, setVerified] = useState(false);
   const [panelOpen, setPanelOpen] = useState(true);
+  const [resourceExample, setResourceExample] = useState<'storage' | 'credentials' | null>('storage');
   return (
     <main className="design-system-page">
       <div className="design-system-content">
@@ -719,6 +721,30 @@ export function DesignSystemPage() {
           <CommitComposerExample />
           <RemoteManagementExample />
           <RepositoryCardExample />
+          <section className="design-card">
+            <h2>{t('developmentResources.mine')}</h2>
+            <div className="design-demo-row development-resource-demo">
+              <DevelopmentResourceCard
+                summary={{
+                  category: 'storage',
+                  title: 'Development storage',
+                  detail: 'dev-attachments · us-east-1',
+                  status: t('developmentResources.checkPassed'),
+                }}
+                expanded={resourceExample === 'storage'}
+                onToggle={() => setResourceExample(resourceExample === 'storage' ? null : 'storage')}
+              />
+              <DevelopmentResourceCard
+                summary={{
+                  category: 'credentials',
+                  title: 'Development credentials',
+                  status: t('developmentResources.cardFields', { count: 2 }),
+                }}
+                expanded={resourceExample === 'credentials'}
+                onToggle={() => setResourceExample(resourceExample === 'credentials' ? null : 'credentials')}
+              />
+            </div>
+          </section>
           <LocalServiceExample />
           <WorkspaceStatusExample />
           <DockExample />

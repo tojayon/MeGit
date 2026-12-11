@@ -64,6 +64,15 @@ export const workspaceSchema = z.object({
           )
           .max(200)
           .optional(),
+        resourceCards: z
+          .array(z.strictObject({
+            id,
+            category: z.enum(['storage', 'credentials']),
+            resourceId: z.uuid(),
+            position: point,
+          }))
+          .max(200)
+          .optional(),
         connections: z
           .array(
             z.object({
@@ -130,8 +139,11 @@ function validate(data: unknown): Workspace {
     throw new AppError('activeBoardMissing');
   const repoIds = new Set(workspace.repositories.map((r) => r.id));
   for (const board of workspace.boards) {
+    const cards = board.resourceCards ?? [];
+    const elementIds = [...board.nodes, ...(board.notes ?? []), ...cards].map((n) => n.id);
     if (
-      !unique([...board.nodes, ...(board.notes || [])].map((n) => n.id)) ||
+      !unique(elementIds) ||
+      !unique(cards.map(({ category, resourceId }) => JSON.stringify([category, resourceId]))) ||
       !unique(board.edges.map((e) => e.id)) ||
       !unique(board.nodes.map((n) => JSON.stringify([n.repoId, n.ref ?? 'HEAD'])))
     )
@@ -156,7 +168,7 @@ function validate(data: unknown): Workspace {
       !unique(groups.map((g) => g.id)) ||
       !unique(members) ||
       groups.some(
-        (g) => nodes.has(g.id) || board.notes?.some((n) => n.id === g.id) || !g.nodeIds.length,
+        (g) => elementIds.includes(g.id) || !g.nodeIds.length,
       ) ||
       members.some((member) => !nodes.has(member))
     )

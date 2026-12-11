@@ -5,6 +5,7 @@ import type {
   FlowGroup,
   FlowNode,
   FlowNote,
+  FlowResourceCard,
   PortSide,
 } from '../../shared/types';
 
@@ -64,6 +65,33 @@ export type Point = { x: number; y: number };
 export type Size = { width: number; height: number };
 export const REPOSITORY_SIZE: Size = { width: 276, height: 148 };
 export const NOTE_SIZE: Size = { width: 276, height: 180 };
+export const RESOURCE_CARD_SIZE: Size = { width: 48, height: 48 };
+
+export function canvasElements(board: Board) {
+  return [...board.nodes, ...(board.notes ?? []), ...(board.resourceCards ?? [])];
+}
+
+export function canvasElementSize(element: FlowNode | FlowNote | FlowResourceCard) {
+  if ('category' in element) return RESOURCE_CARD_SIZE;
+  return 'repoId' in element ? REPOSITORY_SIZE : noteSize(element);
+}
+
+export function resourceCardPosition(board: Board): Point {
+  const elements = canvasElements(board);
+  const occupied = selectionUnits(board, [
+    ...elements.map((element) => element.id),
+    ...(board.groups ?? []).map((group) => group.id),
+  ]);
+  const gap = 32;
+  for (let index = 0; ; index++) {
+    const x = 100 + (index % 3) * 340;
+    const y = 110 + Math.floor(index / 3) * 180;
+    if (!occupied.some((box) =>
+      x < box.x + box.width + gap && x + RESOURCE_CARD_SIZE.width + gap > box.x &&
+      y < box.y + box.height + gap && y + RESOURCE_CARD_SIZE.height + gap > box.y
+    )) return { x, y };
+  }
+}
 export function noteSize(note: Pick<FlowNote, 'kind'>): Size {
   if (!note.kind || note.kind === 'note') return NOTE_SIZE;
   return {
@@ -121,13 +149,13 @@ export function moveNodes(
 export function selectedNodeIds(board: Board, ids: string[]) {
   return [
     ...new Set(ids.flatMap((id) => board.groups?.find((g) => g.id === id)?.nodeIds || [id])),
-  ].filter((id) => [...board.nodes, ...(board.notes || [])].some((n) => n.id === id));
+  ].filter((id) => canvasElements(board).some((n) => n.id === id));
 }
 
 export function moveSelection(board: Board, ids: string[], delta: Point) {
   return board.layoutLocked
     ? {}
-    : moveNodes([...board.nodes, ...(board.notes || [])], selectedNodeIds(board, ids), delta);
+    : moveNodes(canvasElements(board), selectedNodeIds(board, ids), delta);
 }
 
 export type Arrangement =
@@ -141,12 +169,12 @@ export function selectionUnits(board: Board, ids: string[], dimensions: Record<s
       ...groupBounds(g, board.nodes, dimensions),
       ...(g.collapsed ? { width: 300, height: 100 } : {}),
     })),
-    ...[...board.nodes, ...(board.notes || [])]
+    ...canvasElements(board)
       .filter((n) => ids.includes(n.id) && !members.has(n.id))
       .map((n) => ({
         ids: [n.id],
         ...n.position,
-        ...(dimensions[n.id] || ('repoId' in n ? REPOSITORY_SIZE : noteSize(n))),
+        ...(dimensions[n.id] || canvasElementSize(n)),
       })),
   ];
 }
@@ -180,7 +208,7 @@ export function arrangeSelection(
           : (min + max - unit[size]) / 2;
     Object.assign(
       result,
-      moveNodes([...board.nodes, ...(board.notes || [])], unit.ids, {
+      moveNodes(canvasElements(board), unit.ids, {
         x: horizontal ? target - unit.x : 0,
         y: horizontal ? 0 : target - unit.y,
       }),
@@ -215,6 +243,7 @@ export function saveGroup(board: Board, group: FlowGroup) {
 export function removeNode(board: Board, id: string) {
   board.nodes = board.nodes.filter((n) => n.id !== id);
   if (board.notes) board.notes = board.notes.filter((n) => n.id !== id);
+  if (board.resourceCards) board.resourceCards = board.resourceCards.filter((n) => n.id !== id);
   if (board.connections)
     board.connections = board.connections.filter((e) => e.source !== id && e.target !== id);
   board.edges = board.edges.filter((e) => e.source !== id && e.target !== id);
